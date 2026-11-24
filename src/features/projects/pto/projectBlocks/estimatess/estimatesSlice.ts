@@ -99,18 +99,18 @@ const upsertItem = (state: EstimatesState, item: Estimate) => {
 
 /*  SEARCH  */
 
+export async function searchEstimates(params: FetchEstimatesParams): Promise<EstimateSearchResponse> {
+    const res = await apiRequest<Estimate[]>('/materialEstimates/search', 'POST', params);
+    return { data: res.data, pagination: res.pagination ?? undefined };
+}
+
 export const fetchEstimates = createAsyncThunk<
     EstimateSearchResponse,
     FetchEstimatesParams,
     { rejectValue: string }
 >('estimates/search', async (params, { rejectWithValue }) => {
     try {
-        const res = await apiRequest<Estimate[]>('/materialEstimates/search', 'POST', params);
-
-        return {
-            data: res.data,
-            pagination: res.pagination ?? undefined,
-        };
+        return await searchEstimates(params);
     } catch (error: unknown) {
         return rejectWithValue(getErrorMessage(error, 'Ошибка загрузки смет'));
     }

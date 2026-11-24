@@ -1,55 +1,81 @@
+import { apiRequest } from '@/utils/apiRequest';
+import { fetchWriteOffDetail, isWriteOffType } from '@/features/projects/warehouses/writeOffDetails';
 import type { Notification } from './notificationSlice';
 
-const buildPathWithFocus = (pathname: string, entityId: number) =>
-    `${pathname}?focus=${entityId}`;
+const blockRoutes: Readonly<Record<string, string>> = {
+    material_request: 'materialRequests',
+    materialRequest: 'materialRequests',
+    purchase_order: 'purchaseOrders',
+    purchaseOrder: 'purchaseOrders',
+    work_performed: 'workPerformed',
+    workPerformed: 'workPerformed',
+};
 
-const getProjectId = (notification: Notification) =>
-    Number(notification.route_params?.project_id || 0);
+type RouteParams = NonNullable<Notification['route_params']>;
 
-const getProjectBlockId = (notification: Notification) =>
-    Number(
-        notification.route_params?.prjBlockId ||
-            notification.route_params?.prj_block_id ||
-            notification.route_params?.block_id ||
-            0,
+function positiveId(value: unknown): number | undefined {
+    if (typeof value !== 'number' && typeof value !== 'string') return undefined;
+    const id = Number(value);
+    return Number.isSafeInteger(id) && id > 0 ? id : undefined;
+}
+
+function getBlockRoute(type: string) {
+    return Object.hasOwn(blockRoutes, type) ? blockRoutes[type] : undefined;
+}
+
+function getProjectId(params?: RouteParams | null) {
+    return positiveId(params?.project_id) ?? positiveId(params?.projectId);
+}
+
+export function canOpenNotification(notification: Notification): boolean {
+    if (!positiveId(notification.entity_id)) return false;
+    const type = notification.entity_type ?? '';
+    return type === 'task' || Boolean(getBlockRoute(type)) || isWriteOffType(type)
+        || (type === 'payment' && Boolean(getProjectId(notification.route_params)));
+}
+
+function buildRoute(type: string, id: number, params?: RouteParams | null): string | null {
+    const projectId = getProjectId(params);
+    if (!projectId) return null;
+
+    const query = new URLSearchParams({ focus: String(id) });
+    if (isWriteOffType(type)) {
+        query.set('writeOff', type);
+        return `/projects/${projectId}/warehouses?${query}`;
+    }
+    if (type === 'task' || type === 'payment') {
+        const section = type === 'task' ? 'tasks' : 'payments';
+        return `/projects/${projectId}/${section}?${query}`;
+    }
+    const section = getBlockRoute(type);
+    const blockId = positiveId(params?.prjBlockId) ?? positiveId(params?.prj_block_id)
+        ?? positiveId(params?.block_id) ?? positiveId(params?.blockId);
+    return section && blockId
+        ? `/projects/${projectId}/prjBlocks/${blockId}/${section}?${query}`
+        : null;
+}
+
+async function fetchEntityRouteParams(type: string, id: number): Promise<RouteParams | undefined> {
+    if (isWriteOffType(type)) return fetchWriteOffDetail(type, id);
+
+    const resource = type === 'task' ? 'tasks' : getBlockRoute(type);
+    if (!resource) return undefined;
+
+    const { data } = await apiRequest<RouteParams & { item?: RouteParams; data?: RouteParams }>(
+        `/${resource}/getById/${id}`,
+        'GET',
     );
+    return data?.item ?? data?.data ?? data;
+}
 
-export function resolveNotificationRoute(notification: Notification) {
-    const entityType = notification.entity_type;
-    const entityId = Number(notification.entity_id || 0);
-    const projectId = getProjectId(notification);
-    const projectBlockId = getProjectBlockId(notification);
+export async function resolveNotificationRoute(notification: Notification): Promise<string | null> {
+    const type = notification.entity_type ?? '';
+    const id = positiveId(notification.entity_id);
+    if (!id || !canOpenNotification(notification)) return null;
 
-    if (!entityType || !entityId) return null;
+    const directRoute = buildRoute(type, id, notification.route_params);
+    if (directRoute) return directRoute;
 
-    if (entityType === 'task' && projectId) {
-        return buildPathWithFocus(`/projects/${projectId}/tasks`, entityId);
-    }
-
-    if (entityType === 'payment' && projectId) {
-        return buildPathWithFocus(`/projects/${projectId}/payments`, entityId);
-    }
-
-    if (entityType === 'material_request' && projectId && projectBlockId) {
-        return buildPathWithFocus(
-            `/projects/${projectId}/prjBlocks/${projectBlockId}/materialRequests`,
-            entityId,
-        );
-    }
-
-    if (entityType === 'purchase_order' && projectId && projectBlockId) {
-        return buildPathWithFocus(
-            `/projects/${projectId}/prjBlocks/${projectBlockId}/purchaseOrders`,
-            entityId,
-        );
-    }
-
-    if (entityType === 'work_performed' && projectId && projectBlockId) {
-        return buildPathWithFocus(
-            `/projects/${projectId}/prjBlocks/${projectBlockId}/workPerformed`,
-            entityId,
-        );
-    }
-
-    return null;
+    const params = await fetchEntityRouteParams(type, id);
+    return buildRoute(type, id, { ...notification.route_params, ...params });
 }

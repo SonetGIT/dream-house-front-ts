@@ -12,9 +12,11 @@ export interface Notification {
     entity_id?: number | null;
     route_params?: {
         project_id?: number | string | null;
+        projectId?: number | string | null;
         prjBlockId?: number | string | null;
         prj_block_id?: number | string | null;
         block_id?: number | string | null;
+        blockId?: number | string | null;
     } | null;
 }
 

@@ -16,6 +16,7 @@ interface ProcessingWriteOffTableProps {
     data: ProcessingWriteOff[];
     refs: Record<string, ReferenceResult>;
     loading?: boolean;
+    initialOpenId?: number;
     pagination?: Pagination | null;
     onPageChange?: (page: number) => void;
     onSizeChange?: (size: number) => void;
@@ -30,6 +31,7 @@ export default function ProcessingWriteOffTable({
     data,
     refs,
     loading = false,
+    initialOpenId,
     pagination = null,
     onPageChange,
     onSizeChange,
@@ -39,7 +41,9 @@ export default function ProcessingWriteOffTable({
     onSign,
     onDelete,
 }: ProcessingWriteOffTableProps) {
-    const [openRows, setOpenRows] = useState<Record<number, boolean>>({});
+    const [openRows, setOpenRows] = useState<Record<number, boolean>>(
+        () => initialOpenId === undefined ? {} : { [initialOpenId]: true },
+    );
 
     const toggleRow = (id: number) => {
         setOpenRows((prev) => ({

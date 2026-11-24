@@ -1,7 +1,8 @@
 import type { ReferenceResult } from '@/features/reference/referenceSlice';
 import type { ReportDefinition, ReportDefinitionField } from './reportDefinitionsSlice';
+import { isReportEstimateField, resolveFieldValue } from './reportUtils';
 
-interface ProjectBlockOption {
+interface ReportOption {
     id: number;
     name: string;
 }
@@ -12,28 +13,15 @@ interface ReportParamsFormProps {
     errors?: Record<string, string>;
     refs: Record<string, ReferenceResult>;
     contextValues?: Record<string, string | number | null | undefined>;
-    projectBlockOptions?: ProjectBlockOption[];
+    projectBlockOptions?: ReportOption[];
+    estimateOptions?: {
+        options: ReportOption[];
+        loading: boolean;
+        error: string;
+        empty: boolean;
+    };
     onChange: (name: string, value: string | number) => void;
 }
-
-const getFieldValue = (
-    fieldName: string,
-    valueFrom: string | undefined,
-    values: Record<string, string | number | null | undefined>,
-    contextValues?: Record<string, string | number | null | undefined>,
-) => {
-    const directValue = values[fieldName];
-
-    if (directValue !== undefined && directValue !== null && directValue !== '') {
-        return directValue;
-    }
-
-    if (valueFrom && contextValues?.[valueFrom] !== undefined) {
-        return contextValues[valueFrom];
-    }
-
-    return '';
-};
 
 const shouldHideField = (
     field: ReportDefinitionField,
@@ -61,7 +49,7 @@ const shouldHideField = (
 const getFieldOptions = (
     field: ReportDefinitionField,
     refs: Record<string, ReferenceResult>,
-    projectBlockOptions?: ProjectBlockOption[],
+    projectBlockOptions?: ReportOption[],
 ) => {
     if (!field.options_api) return [];
 
@@ -79,6 +67,7 @@ export default function ReportParamsForm({
     refs,
     contextValues,
     projectBlockOptions = [],
+    estimateOptions,
     onChange,
 }: ReportParamsFormProps) {
     if (!definition) {
@@ -105,10 +94,10 @@ export default function ReportParamsForm({
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {fields.map((field) => {
                 const label = field.label || field.name;
-                const value = getFieldValue(field.name, field.value_from, values, contextValues);
+                const value = resolveFieldValue(field, values, contextValues) ?? '';
                 const fieldError = errors[field.name];
 
-                if (field.type === 'month') {
+                if (field.type === 'month' || field.type === 'date') {
                     return (
                         <div key={field.name}>
                             <label className="block mb-1.5 text-sm font-medium text-gray-700">
@@ -117,7 +106,7 @@ export default function ReportParamsForm({
                             </label>
 
                             <input
-                                type="month"
+                                type={field.type}
                                 value={String(value)}
                                 onChange={(e) => onChange(field.name, e.target.value)}
                                 className={`w-full px-3 py-2 text-sm border rounded-lg ${
@@ -133,7 +122,9 @@ export default function ReportParamsForm({
                 }
 
                 if (field.type === 'dict') {
-                    const options = getFieldOptions(field, refs, projectBlockOptions);
+                    const estimateSource = isReportEstimateField(field) ? estimateOptions : undefined;
+                    const options = estimateSource?.options ?? getFieldOptions(field, refs, projectBlockOptions);
+                    const optionError = estimateSource?.error || fieldError;
 
                     return (
                         <div key={field.name}>
@@ -144,6 +135,7 @@ export default function ReportParamsForm({
 
                             <select
                                 value={String(value)}
+                                disabled={Boolean(estimateSource && options.length === 0)}
                                 onChange={(e) =>
                                     onChange(
                                         field.name,
@@ -151,10 +143,14 @@ export default function ReportParamsForm({
                                     )
                                 }
                                 className={`w-full px-3 py-2 text-sm border rounded-lg ${
-                                    fieldError ? 'border-red-300' : 'border-gray-300'
+                                    optionError ? 'border-red-300' : 'border-gray-300'
                                 }`}
                             >
-                                <option value="">Выберите</option>
+                                <option value="">
+                                    {estimateSource?.loading
+                                        ? 'Загрузка смет…'
+                                        : estimateSource?.empty ? 'В блоке нет смет' : 'Выберите'}
+                                </option>
 
                                 {options.map((item) => (
                                     <option key={item.id} value={item.id}>
@@ -163,8 +159,8 @@ export default function ReportParamsForm({
                                 ))}
                             </select>
 
-                            {fieldError && (
-                                <p className="mt-1 text-xs text-red-600">{fieldError}</p>
+                            {optionError && (
+                                <p className="mt-1 text-xs text-red-600">{optionError}</p>
                             )}
                         </div>
                     );

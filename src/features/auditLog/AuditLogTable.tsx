@@ -9,15 +9,13 @@ import {
     IconButton,
     CircularProgress,
 } from '@mui/material';
-import { ExpandMore, ExpandLess } from '@mui/icons-material';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { Fragment, useEffect, useState } from 'react';
 import { fetchAuditLog } from './auditLogSlice';
 import { useAppDispatch, useAppSelector } from '@/app/store';
 import { formatDateTime } from '@/utils/formatDateTime';
 import { useReference } from '../reference/useReference';
 import { AuditLogMetadataList } from './AuditLogMetadataList';
-import type { ProjectOutletContext } from '../projects/pto/PtoPage';
-import { useOutletContext } from 'react-router-dom';
 
 /* ==== types ==== */
 
@@ -46,14 +44,10 @@ interface PropsType {
 
 /********************************************************************************************************************************/
 export function AuditLogTable({ entity_type, entity_id, formMetadata }: PropsType) {
-    const { projectId } = useOutletContext<ProjectOutletContext>();
-    console.log('projectId', projectId);
-    console.log('entity_type', entity_type);
-    console.log('entity_id', entity_id);
-
     const dispatch = useAppDispatch();
-    const { data, loading, error } = useAppSelector((state) => state.auditLog);
+    const { data: logs, loading, error } = useAppSelector((state) => state.auditLog);
 
+    const data = logs.filter((log) => log.entity_type === entity_type && log.entity_id === entity_id);
     const users = useReference('users');
     const [openRowId, setOpenRowId] = useState<number | null>(null);
 
@@ -143,11 +137,16 @@ export function AuditLogTable({ entity_type, entity_id, formMetadata }: PropsTyp
 
                                         <TableCell width={48} align="right">
                                             {Object.keys(log.old_values || {}).length > 0 && (
-                                                <IconButton size="small">
+                                                <IconButton
+                                                    size="small"
+                                                    color="primary"
+                                                    aria-label={isOpen ? 'Свернуть изменения' : 'Раскрыть изменения'}
+                                                    aria-expanded={isOpen}
+                                                >
                                                     {isOpen ? (
-                                                        <ExpandLess fontSize="small" />
+                                                        <ChevronUp size={20} strokeWidth={3} />
                                                     ) : (
-                                                        <ExpandMore fontSize="small" />
+                                                        <ChevronDown size={20} strokeWidth={3} />
                                                     )}
                                                 </IconButton>
                                             )}

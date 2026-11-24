@@ -12,6 +12,16 @@ export interface BuildReportParamsOptions {
     contextValues?: Record<string, string | number | null | undefined>;
 }
 
+export function isReportEstimateField(field: ReportDefinitionField): boolean {
+    if (field.type !== 'dict') return false;
+
+    const name = field.name.replaceAll('_', '').toLowerCase();
+    return field.options_api === 'materialEstimates'
+        || name === 'estimateid'
+        || name === 'materialestimateid'
+        || field.label?.trim().toLowerCase() === 'смета';
+}
+
 const formatDate = (date: Date) => {
     const year = date.getFullYear();
     const month = `${date.getMonth() + 1}`.padStart(2, '0');
@@ -41,7 +51,7 @@ export const getReportMonthRange = (monthValue: string) => {
     };
 };
 
-const resolveFieldValue = (
+export const resolveFieldValue = (
     field: ReportDefinitionField,
     values: ReportFormValues,
     contextValues?: Record<string, string | number | null | undefined>,

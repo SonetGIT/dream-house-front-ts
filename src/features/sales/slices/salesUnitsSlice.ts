@@ -89,8 +89,6 @@ export interface SalesUnitCreatePayload {
     unit_number: string;
     lot_type: string;
 
-    plan_code?: string | null;
-    external_code?: string | null;
 
     rooms?: number | null;
 

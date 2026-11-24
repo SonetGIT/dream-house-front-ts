@@ -1,5 +1,5 @@
 import { useAsyncActionLock } from '@/utils/useAsyncActionLock';
-import { Pencil, Trash2, Check, X } from 'lucide-react';
+import { Pencil, Trash2, Check, X, History } from 'lucide-react';
 import { StyledTooltip } from '@/components/ui/StyledTooltip';
 import type { EstimateItem } from './estimateItemsSlice';
 import { Fragment, useState, useMemo } from 'react';
@@ -18,6 +18,7 @@ interface MaterialsTableProps {
     refs: Record<string, ReferenceResult>;
     calcRowTotal: (row: any) => number;
     onDeleteEstimateItemId: (id: number) => void;
+    onViewHistory: (id: number) => void;
     onUpdateEstimateItem?: (id: number, data: Partial<EstimateItem>) => Promise<void>;
 }
 
@@ -27,6 +28,7 @@ export default function MaterialsTable({
     refs,
     calcRowTotal,
     onDeleteEstimateItemId,
+    onViewHistory,
     onUpdateEstimateItem,
 }: MaterialsTableProps) {
     // ---------- STATE ----------
@@ -445,6 +447,17 @@ export default function MaterialsTable({
                                                             className="inline-flex items-center justify-center text-blue-600 transition-colors rounded-md h-7 w-7 hover:bg-blue-50"
                                                         >
                                                             <Pencil className="w-3.5 h-3.5" />
+                                                        </button>
+                                                    </StyledTooltip>
+
+                                                    <StyledTooltip title="История изменений">
+                                                        <button
+                                                            type="button"
+                                                            aria-label="История изменений позиции"
+                                                            onClick={() => onViewHistory(sub.id)}
+                                                            className="inline-flex items-center justify-center text-blue-600 transition-colors rounded-md h-7 w-7 hover:bg-blue-50"
+                                                        >
+                                                            <History className="w-3.5 h-3.5" />
                                                         </button>
                                                     </StyledTooltip>
 

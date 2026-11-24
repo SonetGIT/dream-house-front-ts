@@ -35,6 +35,7 @@ interface AuditLogState {
     data: AuditLogItem[];
     pagination: Pagination | null;
     loading: boolean;
+    requestId: string | null;
     error: string | null;
 }
 
@@ -44,6 +45,7 @@ const initialState: AuditLogState = {
     data: [],
     pagination: null,
     loading: false,
+    requestId: null,
     error: null,
 };
 
@@ -90,16 +92,21 @@ const auditLogSlice = createSlice({
     },
     extraReducers: (builder) => {
         builder
-            .addCase(fetchAuditLog.pending, (state) => {
+            .addCase(fetchAuditLog.pending, (state, action) => {
+                state.requestId = action.meta.requestId;
                 state.loading = true;
                 state.error = null;
             })
             .addCase(fetchAuditLog.fulfilled, (state, action) => {
+                if (state.requestId !== action.meta.requestId) return;
+                state.requestId = null;
                 state.loading = false;
                 state.data = action.payload.data;
                 state.pagination = action.payload.pagination ?? null;
             })
             .addCase(fetchAuditLog.rejected, (state, action) => {
+                if (state.requestId !== action.meta.requestId) return;
+                state.requestId = null;
                 state.loading = false;
                 state.error = action.payload ?? 'Ошибка загрузки';
             });

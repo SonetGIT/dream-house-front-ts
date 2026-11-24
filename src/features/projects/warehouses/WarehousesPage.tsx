@@ -8,7 +8,7 @@ import {
     type Warehouse,
     type WarehouseFormData,
 } from './warehousesSlice';
-import { useOutletContext } from 'react-router-dom';
+import { useOutletContext, useSearchParams } from 'react-router-dom';
 import type { ProjectOutletContext } from '../pto/PtoPage';
 import Modal from '@/components/ui/Modal';
 import { Box, Button, CircularProgress, Paper } from '@mui/material';
@@ -18,10 +18,15 @@ import toast from 'react-hot-toast';
 import { WarehouseCreateForm } from './WarehouseCreateForm';
 import WarehousesTable from './WarehousesTable';
 import { WarehouseStatsPanel } from './WarehouseStatsPanel';
+import FocusedWriteOffDialog from './FocusedWriteOffDialog';
+import { isWriteOffType } from './writeOffDetails';
 
 /*******************************************************************************************************************************************************************/
 export default function WarehousesPage() {
     const { projectId } = useOutletContext<ProjectOutletContext>();
+    const [searchParams, setSearchParams] = useSearchParams();
+    const writeOffType = searchParams.get('writeOff') ?? '';
+    const focusedId = Number(searchParams.get('focus'));
     const dispatch = useAppDispatch();
     const { data, pagination, loading } = useAppSelector((state) => state.warehouses);
 
@@ -151,6 +156,21 @@ export default function WarehousesPage() {
                         onEdit={handleEdit}
                     />
                 </>
+            )}
+            {isWriteOffType(writeOffType) && Number.isSafeInteger(focusedId) && focusedId > 0 && (
+                <FocusedWriteOffDialog
+                    key={`${projectId}:${writeOffType}:${focusedId}`}
+                    type={writeOffType}
+                    id={focusedId}
+                    projectId={projectId}
+                    refs={refs}
+                    onClose={() => {
+                        const next = new URLSearchParams(searchParams);
+                        next.delete('writeOff');
+                        next.delete('focus');
+                        setSearchParams(next, { replace: true });
+                    }}
+                />
             )}
             <Modal
                 isOpen={modal === 'create'}

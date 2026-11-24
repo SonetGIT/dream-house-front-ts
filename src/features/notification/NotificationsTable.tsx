@@ -12,7 +12,9 @@ import {
 } from 'lucide-react';
 import { StyledTooltip } from '@/components/ui/StyledTooltip';
 import { formatDate } from '@/utils/formatData';
-import { resolveNotificationRoute } from './notificationRouting';
+import toast from 'react-hot-toast';
+import { useAsyncActionLock } from '@/utils/useAsyncActionLock';
+import { canOpenNotification, resolveNotificationRoute } from './notificationRouting';
 import { fetchNotifications, markAsRead, type Notification } from './notificationSlice';
 
 type FilterType = 'all' | 'unread' | 'read';
@@ -31,6 +33,7 @@ export default function NotificationsTable({ onNavigate }: NotificationsTablePro
     const [expandedId, setExpandedId] = useState<number | null>(null);
     const [markingId, setMarkingId] = useState<number | null>(null);
     const [openingId, setOpeningId] = useState<number | null>(null);
+    const { run: openNotification } = useAsyncActionLock();
 
     useEffect(() => {
         dispatch(fetchNotifications({ page: 1, size: 20 }));
@@ -45,23 +48,27 @@ export default function NotificationsTable({ onNavigate }: NotificationsTablePro
         }
     };
 
-    const handleOpen = async (notification: Notification) => {
-        const path = resolveNotificationRoute(notification);
-        if (!path) return;
-
+    const handleOpen = (notification: Notification) => openNotification(async () => {
         try {
             setOpeningId(notification.id);
+            const path = await resolveNotificationRoute(notification);
+            if (!path) {
+                toast.error('Не удалось определить, к какой записи относится уведомление');
+                return;
+            }
 
             if (!notification.is_read) {
-                await dispatch(markAsRead(notification.id)).unwrap();
+                void dispatch(markAsRead(notification.id));
             }
 
             onNavigate?.();
             navigate(path);
+        } catch {
+            toast.error('Не удалось открыть запись из уведомления');
         } finally {
             setOpeningId(null);
         }
-    };
+    });
 
     const filtered = useMemo(() => {
         return items.filter((notification) => {
@@ -183,9 +190,7 @@ export default function NotificationsTable({ onNavigate }: NotificationsTablePro
                                         const isExpanded = expandedId === notification.id;
                                         const isMarking = markingId === notification.id;
                                         const isOpening = openingId === notification.id;
-                                        const canOpen = Boolean(
-                                            resolveNotificationRoute(notification),
-                                        );
+                                        const canOpen = canOpenNotification(notification);
 
                                         return (
                                             <FragmentRow

@@ -16,6 +16,7 @@ interface MaterialWriteOffTableProps {
     data: MaterialWriteOff[];
     refs: Record<string, ReferenceResult>;
     loading?: boolean;
+    initialOpenId?: number;
     pagination?: Pagination | null;
     onPageChange?: (page: number) => void;
     onSizeChange?: (size: number) => void;
@@ -30,6 +31,7 @@ export default function MaterialWriteOffTable({
     data,
     refs,
     loading = false,
+    initialOpenId,
     pagination = null,
     onPageChange,
     onSizeChange,
@@ -39,7 +41,9 @@ export default function MaterialWriteOffTable({
     onSign,
     onDelete,
 }: MaterialWriteOffTableProps) {
-    const [openRows, setOpenRows] = useState<Record<number, boolean>>({});
+    const [openRows, setOpenRows] = useState<Record<number, boolean>>(
+        () => initialOpenId === undefined ? {} : { [initialOpenId]: true },
+    );
 
     const toggleRow = (id: number) => {
         setOpenRows((prev) => ({

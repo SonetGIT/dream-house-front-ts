@@ -4,7 +4,9 @@ import { useAppDispatch, useAppSelector } from '@/app/store';
 import { useOutletContext, useParams } from 'react-router-dom';
 import { useReference } from '@/features/reference/useReference';
 import { fetchReportDefinitions, type ReportDefinition } from './reportDefinitionsSlice';
-import { buildReportUrl, validateReportParams, type ReportFormValues } from './reportUtils';
+import {
+    buildReportUrl, isReportEstimateField, resolveFieldValue, validateReportParams, type ReportFormValues,
+} from './reportUtils';
 import ReportParamsForm from './ReportParamsForm';
 import type { ProjectOutletContext } from '../pto/PtoPage';
 import { fetchProjectBlocks } from '../pto/projectBlocks/projectBlocksSlice';
@@ -13,6 +15,7 @@ import { StyledTooltip } from '@/components/ui/StyledTooltip';
 import { REPORT_BASE_URL } from '../pto/workPerformed/workPerformedTs/downloadWorkPerformedReport';
 import toast from 'react-hot-toast';
 import { reportRequest } from './reportRequest';
+import { useReportEstimateOptions } from './useReportEstimateOptions';
 
 /**********************************************************************************************************************/
 export default function ReportsPage() {
@@ -81,11 +84,21 @@ export default function ReportsPage() {
     }, [numericProjectId, numericBlockId]);
 
     const projectBlockOptions = useMemo(() => {
-        return (projectBlocks ?? []).map((item) => ({
-            id: item.id,
-            name: item.name,
-        }));
-    }, [projectBlocks]);
+        return (projectBlocks ?? [])
+            .filter((item) => Number(item.project_id) === numericProjectId)
+            .map((item) => ({ id: Number(item.id), name: item.name }));
+    }, [projectBlocks, numericProjectId]);
+
+    const reportFields = selectedReport?.params_schema?.fields ?? [];
+    const blockField = reportFields.find((field) => field.options_api === 'projectBlocks');
+    const estimateField = reportFields.find(isReportEstimateField);
+    const selectedBlockId = blockField
+        ? Number(resolveFieldValue(blockField, values, contextValues))
+        : numericBlockId;
+    const estimateBlockId = estimateField && projectBlockOptions.some(({ id }) => id === selectedBlockId)
+        ? selectedBlockId
+        : 0;
+    const estimateOptions = useReportEstimateOptions(estimateBlockId);
 
     const handleSelectReport = (code: string) => {
         setSelectedCode(code);
@@ -99,19 +112,27 @@ export default function ReportsPage() {
         setValues((prev) => ({
             ...prev,
             [name]: value,
+            ...(name === blockField?.name && estimateField ? { [estimateField.name]: '' } : {}),
         }));
 
         setErrors((prev) => ({
             ...prev,
             [name]: '',
             report: '',
+            ...(name === blockField?.name && estimateField ? { [estimateField.name]: '' } : {}),
         }));
     };
 
     const runValidation = () => {
         const result = validateReportParams(selectedReport, values, contextValues);
+        if (estimateField) {
+            const estimateId = Number(resolveFieldValue(estimateField, values, contextValues));
+            if (estimateId && !estimateOptions.options.some(({ id }) => id === estimateId)) {
+                result.errors[estimateField.name] = 'Выберите смету выбранного блока';
+            }
+        }
         setErrors(result.errors);
-        return result.valid;
+        return Object.keys(result.errors).length === 0;
     };
 
     const handlePreview = async () => {
@@ -211,6 +232,7 @@ export default function ReportsPage() {
                             refs={refs}
                             contextValues={contextValues}
                             projectBlockOptions={projectBlockOptions}
+                            estimateOptions={estimateOptions}
                             onChange={handleChangeValue}
                         />
                     </div>

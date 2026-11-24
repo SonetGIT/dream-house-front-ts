@@ -1,10 +1,13 @@
-import { useState } from 'react';
-import { PlusCircle } from 'lucide-react';
+import { useId, useState } from 'react';
+import { History, PlusCircle } from 'lucide-react';
+import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
+import { AuditLogTable } from '@/features/auditLog/AuditLogTable';
 import { StyledTooltip } from '@/components/ui/StyledTooltip';
 import { useReference } from '@/features/reference/useReference';
 
 import ServicesTable from './estimateItems/ServicesTable';
 import EstimateHistory from './estimateItems/EstimateHistory';
+import { estimateItemFormMetadata } from './estimateItems/estimateItemFormMetadata';
 import MaterialEstimateItemsCreate from './estimateItems/MaterialEstimateItemsCreate';
 import ServicesEstimateItemsCreate from './estimateItems/ServicesEstimateItemsCreate';
 import type { Estimate } from './estimatesSlice';
@@ -40,6 +43,9 @@ export default function EstimateDetails({
     const [tab, setTab] = useState<TabType>('materials');
     const [currentRowId, setCurrentRowId] = useState<number>(item.id);
     const [formType, setFormType] = useState<'material' | 'service' | null>(null);
+    const [historyItemId, setHistoryItemId] = useState<number | null>(null);
+    const historyTitleId = useId();
+    const closeHistory = () => setHistoryItemId(null);
     const materialsPage = useEstimateItemsPagination(items, 1);
     const servicesPage = useEstimateItemsPagination(items, 2);
 
@@ -137,6 +143,7 @@ export default function EstimateDetails({
                                 refs={refs}
                                 calcRowTotal={calcRowTotal}
                                 onDeleteEstimateItemId={onDeleteEstimateItemId}
+                                onViewHistory={setHistoryItemId}
                                 onUpdateEstimateItem={handleUpdateEstimateItem}
                             />
                             <TablePagination
@@ -171,6 +178,7 @@ export default function EstimateDetails({
                                 refs={refs}
                                 calcRowTotal={calcRowTotal}
                                 onDeleteEstimateItemId={onDeleteEstimateItemId}
+                                onViewHistory={setHistoryItemId}
                                 onUpdateEstimateItem={handleUpdateEstimateItem}
                             />
                             {servicesPage.pagination.total === 0 && (
@@ -207,6 +215,26 @@ export default function EstimateDetails({
                 refs={refs}
                 onClose={() => setFormType(null)}
             />
+            {historyItemId !== null && (
+                <Dialog open onClose={closeHistory} maxWidth="lg" fullWidth aria-labelledby={historyTitleId}>
+                    <DialogTitle id={historyTitleId} className="border-b border-gray-200 bg-gray-50">
+                        <span className="flex items-center gap-2 text-lg font-semibold text-blue-900">
+                            <History className="h-5 w-5" />
+                            История изменений позиции сметы
+                        </span>
+                    </DialogTitle>
+                    <DialogContent dividers>
+                        <AuditLogTable
+                            entity_type="material_estimate_item"
+                            entity_id={historyItemId}
+                            formMetadata={estimateItemFormMetadata}
+                        />
+                    </DialogContent>
+                    <DialogActions>
+                        <Button onClick={closeHistory}>Закрыть</Button>
+                    </DialogActions>
+                </Dialog>
+            )}
         </>
     );
 }
