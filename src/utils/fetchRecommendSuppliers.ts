@@ -11,10 +11,10 @@ export interface SupplierRecommend {
 
 export const fetchRecommendSuppliers = async (
     material_id: number,
-    currency: number,
+    currencyId: number,
 ): Promise<SupplierRecommend[]> => {
     const res = await apiRequest<SupplierRecommend[]>(
-        `/suppliers/recommend/${material_id}/${currency}`,
+        `/suppliers/recommend/${material_id}/${currencyId}`,
         'GET',
     );
     return res.data;

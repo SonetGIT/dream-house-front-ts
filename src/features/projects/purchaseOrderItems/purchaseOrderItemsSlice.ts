@@ -58,7 +58,7 @@ const initialState: PurchaseOrderItemsState = {
 /* FETCH */
 export const fetchPurchaseOrderItems = createAsyncThunk<
     { data: PurchaseOrderItem[]; pagination: Pagination | null },
-    any,
+    { purchase_order_id: number; page?: number; size?: number },
     { rejectValue: string }
 >('purchaseOrderItems/search', async (params, { rejectWithValue }) => {
     try {
@@ -72,8 +72,8 @@ export const fetchPurchaseOrderItems = createAsyncThunk<
             data: res.data ?? [],
             pagination: res.pagination ?? null,
         };
-    } catch (err: any) {
-        return rejectWithValue(err.message || 'Ошибка загрузки элементов');
+    } catch (err: unknown) {
+        return rejectWithValue(err instanceof Error ? err.message : 'Ошибка загрузки элементов');
     }
 });
 
@@ -87,46 +87,27 @@ export const createPurchaseOrderItem = createAsyncThunk<
         const res = await apiRequest<PurchaseOrderItem>('/purchaseOrderItems/create', 'POST', data);
 
         return res.data;
-    } catch (err: any) {
-        return rejectWithValue(err.message || 'Ошибка создания');
-    }
-});
-
-/* UPDATE */
-export const updatePurchaseOrderItem = createAsyncThunk<
-    PurchaseOrderItem,
-    { id: number; data: Partial<PurchaseOrderItem> },
-    { rejectValue: string }
->('purchaseOrderItems/update', async ({ id, data }, { rejectWithValue }) => {
-    try {
-        const res = await apiRequest<PurchaseOrderItem>(
-            `/purchaseOrderItems/update/${id}`,
-            'PUT',
-            data,
-        );
-
-        return res.data;
-    } catch (err: any) {
-        return rejectWithValue(err.message || 'Ошибка обновления');
+    } catch (err: unknown) {
+        return rejectWithValue(err instanceof Error ? err.message : 'Ошибка создания');
     }
 });
 
 /* DELETE */
-export const deletePurchaseOrderItem = createAsyncThunk<number, number, { rejectValue: string }>(
+export const deletePurchaseOrderItem = createAsyncThunk<{ id: number; message?: string }, number, { rejectValue: string }>(
     'purchaseOrderItems/delete',
     async (id, { rejectWithValue }) => {
         try {
-            await apiRequest(`/purchaseOrderItems/delete/${id}`, 'DELETE');
-            return id;
-        } catch (err: any) {
-            return rejectWithValue(err.message || 'Ошибка удаления');
+            const { message } = await apiRequest<unknown>(`/purchaseOrderItems/delete/${id}`, 'DELETE');
+            return { id, message };
+        } catch (err: unknown) {
+            return rejectWithValue(err instanceof Error ? err.message : 'Ошибка удаления');
         }
     },
 );
 
 /* RECEIVE */
 export const receivePurchaseOrderItems = createAsyncThunk<
-    PurchaseOrderItem[],
+    { items: PurchaseOrderItem[]; message?: string },
     ReceivePurchaseOrderItemsPayload,
     { rejectValue: string }
 >('purchaseOrderItems/receive', async (payload, { rejectWithValue }) => {
@@ -137,19 +118,11 @@ export const receivePurchaseOrderItems = createAsyncThunk<
             payload,
         );
 
-        const data = res.data;
-
-        if (Array.isArray(data)) {
-            return data;
-        }
-
-        if (data) {
-            return [data];
-        }
-
-        return [];
-    } catch (err: any) {
-        return rejectWithValue(err.message || 'Ошибка приёмки');
+        const { data, message } = res;
+        const items = Array.isArray(data) ? data : data?.id != null ? [data] : [];
+        return { items, message };
+    } catch (err: unknown) {
+        return rejectWithValue(err instanceof Error ? err.message : 'Ошибка приёмки');
     }
 });
 
@@ -193,18 +166,9 @@ const purchaseOrderItemsSlice = createSlice({
                 }
             })
 
-            /* UPDATE */
-            .addCase(updatePurchaseOrderItem.fulfilled, (state, action) => {
-                const index = state.data.findIndex((i) => i.id === action.payload.id);
-
-                if (index !== -1) {
-                    state.data[index] = action.payload;
-                }
-            })
-
             /* DELETE */
             .addCase(deletePurchaseOrderItem.fulfilled, (state, action) => {
-                state.data = state.data.filter((i) => i.id !== action.payload);
+                state.data = state.data.filter((i) => i.id !== action.payload.id);
 
                 if (state.pagination) {
                     state.pagination.total -= 1;
@@ -219,7 +183,7 @@ const purchaseOrderItemsSlice = createSlice({
             .addCase(receivePurchaseOrderItems.fulfilled, (state, action) => {
                 state.loading = false;
 
-                const updatedItems = Array.isArray(action.payload) ? action.payload : [];
+                const updatedItems = action.payload.items;
 
                 updatedItems.forEach((updated) => {
                     const index = state.data.findIndex((i) => i.id === updated.id);

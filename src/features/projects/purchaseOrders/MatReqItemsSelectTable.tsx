@@ -6,7 +6,8 @@ import { parseNumber } from '@/utils/parseNumber';
 import ReferencesSelect from '@/components/ui/ReferencesSelect';
 import { Save } from 'lucide-react';
 import { fetchRecommendSuppliers, type SupplierRecommend } from '@/utils/fetchRecommendSuppliers';
-import SupplierRecommendSelect from '@/components/ui/SupplierRecommendSelect';
+import SupplierRecommendSelect, { type SupplierRecommend as SupplierOption } from '@/components/ui/SupplierRecommendSelect';
+import { purchaseCurrencyCode } from './purchaseOrderCurrency';
 
 export type EditableItem = MaterialRequestItem & {
     supplier_id?: number;
@@ -25,6 +26,7 @@ interface MatReqItemsSelectTableProps {
     items: MaterialRequestItem[];
     refs: Record<string, ReferenceResult>;
     onSubmit: (items: EditableItem[]) => void;
+    submitting?: boolean;
     onCancel: () => void;
 }
 
@@ -32,6 +34,7 @@ export default function MatReqItemsSelectTable({
     items,
     refs,
     onSubmit,
+    submitting,
     onCancel,
 }: MatReqItemsSelectTableProps) {
     const rates = useCurrencyRates();
@@ -41,7 +44,13 @@ export default function MatReqItemsSelectTable({
     const [editedItems, setEditedItems] = useState<EditableItem[]>(() =>
         items.map(normalizeEditableItem),
     );
-    const [suppliersMap, setSuppliersMap] = useState<Record<number, SupplierRecommend[]>>({});
+    const [suppliersMap, setSuppliersMap] = useState<Record<string, SupplierRecommend[]>>({});
+    const [supplierErrors, setSupplierErrors] = useState<Record<string, string>>({});
+    const directorySuppliers = useMemo<SupplierOption[]>(() => (refs.suppliers?.data ?? [])
+        .flatMap((supplier) => Number(supplier.id) > 0 && supplier.name
+            ? [{ id: Number(supplier.id), name: supplier.name, best_price: null }]
+            : []),
+    [refs.suppliers?.data]);
 
     const currencies = refs.currencies?.data ?? [];
 
@@ -50,14 +59,14 @@ export default function MatReqItemsSelectTable({
     }, [items]);
 
     // LOAD SUPPLIERS
-    const applyBestSupplier = (itemId: number, suppliers: SupplierRecommend[]) => {
+    const applyBestSupplier = (item: EditableItem, suppliers: SupplierRecommend[]) => {
         const best = suppliers?.[0];
 
         if (!best) return;
 
         setEditedItems((prev) =>
             prev.map((row) => {
-                if (row.id !== itemId) return row;
+                if (row.id !== item.id || row.currency !== item.currency || row.supplier_id || row.price !== item.price) return row;
 
                 return {
                     ...row,
@@ -72,24 +81,30 @@ export default function MatReqItemsSelectTable({
     const loadSuppliers = async (item: EditableItem) => {
         if (!item.material_id || !item.currency) return;
 
-        const cachedSuppliers = suppliersMap[item.id];
+        const key = `${item.id}:${item.currency}`;
+        const cachedSuppliers = suppliersMap[key];
 
         if (cachedSuppliers) {
-            applyBestSupplier(item.id, cachedSuppliers);
+            applyBestSupplier(item, cachedSuppliers);
             return;
         }
 
         try {
+            setSupplierErrors((previous) => ({ ...previous, [key]: '' }));
             const data = await fetchRecommendSuppliers(item.material_id, item.currency);
+            if (!Array.isArray(data)) throw new Error('Список рекомендаций недоступен');
 
             setSuppliersMap((prev) => ({
                 ...prev,
-                [item.id]: data,
+                [key]: data,
             }));
 
-            applyBestSupplier(item.id, data);
-        } catch (e) {
-            console.error('Ошибка загрузки поставщиков', e);
+            applyBestSupplier(item, data);
+        } catch (error) {
+            setSupplierErrors((previous) => ({
+                ...previous,
+                [key]: error instanceof Error ? error.message : 'Рекомендации поставщиков недоступны',
+            }));
         }
     };
 
@@ -109,21 +124,13 @@ export default function MatReqItemsSelectTable({
     };
 
     const toggleOne = (id: number) => {
-        setSelectedIds((prev) => {
-            const isSelected = prev.includes(id);
-
-            if (isSelected) {
-                return prev.filter((i) => i !== id);
-            } else {
-                const item = editedItems.find((i) => i.id === id);
-
-                if (item) {
-                    loadSuppliers(item);
-                }
-
-                return [...prev, id];
-            }
-        });
+        if (selectedIds.includes(id)) {
+            setSelectedIds((previous) => previous.filter((itemId) => itemId !== id));
+            return;
+        }
+        setSelectedIds((previous) => [...previous, id]);
+        const item = editedItems.find((entry) => entry.id === id);
+        if (item) void loadSuppliers(item);
     };
 
     const selectedItems = useMemo(() => {
@@ -131,7 +138,7 @@ export default function MatReqItemsSelectTable({
     }, [selectedIds, editedItems]);
 
     // EDIT
-    const updateRow = (id: number, field: keyof EditableItem, value: any) => {
+    const updateRow = <Field extends keyof EditableItem>(id: number, field: Field, value: EditableItem[Field]) => {
         setEditedItems((prev) =>
             prev.map((item) => {
                 if (item.id !== id) return item;
@@ -190,7 +197,13 @@ export default function MatReqItemsSelectTable({
                 <tbody>
                     {editedItems?.map((sub) => {
                         const isSelected = selectedIds.includes(sub.id);
-                        const suppliers = suppliersMap[sub.id] || [];
+                        const supplierKey = `${sub.id}:${sub.currency}`;
+                        const recommendedSuppliers = suppliersMap[supplierKey] ?? [];
+                        const recommendedIds = new Set(recommendedSuppliers.map((supplier) => Number(supplier.id)));
+                        const suppliers = isSelected
+                            ? [...recommendedSuppliers, ...directorySuppliers.filter((supplier) => !recommendedIds.has(supplier.id))]
+                            : [];
+                        const isSom = purchaseCurrencyCode(currencies.find((entry) => Number(entry.id) === Number(sub.currency))) === 'KGS';
 
                         return (
                             <tr key={sub.id} className="border-b bg-blue-50/40 hover:bg-gray-50">
@@ -243,9 +256,8 @@ export default function MatReqItemsSelectTable({
                                         value={sub.currency}
                                         disabled={!isSelected}
                                         onChange={(v) => {
+                                            if (v == null) return;
                                             updateRow(sub.id, 'currency', v);
-
-                                            if (!v) return;
 
                                             const rate = rates.find(
                                                 (r) => Number(r.currency_id) === Number(v),
@@ -263,7 +275,7 @@ export default function MatReqItemsSelectTable({
                                         isSelected ? 'bg-white' : 'bg-blue-50/40'
                                     }`}
                                 >
-                                    <input
+                                    {!isSom && <input
                                         type="text"
                                         value={sub.currency_rate}
                                         disabled={!isSelected}
@@ -277,7 +289,7 @@ export default function MatReqItemsSelectTable({
                                         className={`w-full px-2 py-1.5 border rounded text-right ${
                                             isSelected ? 'bg-white' : 'bg-blue-50/40'
                                         }`}
-                                    />
+                                    />}
                                 </td>
 
                                 <td
@@ -313,8 +325,8 @@ export default function MatReqItemsSelectTable({
                                         value={sub.supplier_id}
                                         disabled={!isSelected}
                                         onChange={(supplier) => {
+                                            updateRow(sub.id, 'supplier_id', supplier.id);
                                             if (supplier.best_price != null) {
-                                                updateRow(sub.id, 'supplier_id', supplier.id);
                                                 updateRow(sub.id, 'price', supplier.best_price);
                                                 updateRow(
                                                     sub.id,
@@ -324,6 +336,9 @@ export default function MatReqItemsSelectTable({
                                             }
                                         }}
                                     />
+                                    {isSelected && (supplierErrors[supplierKey] || refs.suppliers?.error) && (
+                                        <p className="mt-1 text-xs text-amber-700">{supplierErrors[supplierKey] || refs.suppliers.error}</p>
+                                    )}
                                 </td>
 
                                 <td
@@ -374,7 +389,7 @@ export default function MatReqItemsSelectTable({
                         )
                     }
                     className="flex items-center gap-2 px-4 py-2 text-white border rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-50"
-                    disabled={!selectedItems.length}
+                    disabled={submitting || !selectedItems.length}
                 >
                     <Save className="w-4 h-4" /> Создать
                 </button>

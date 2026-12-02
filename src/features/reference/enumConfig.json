@@ -77,7 +77,8 @@
     "currencies": {
         "data": {
             "id": "id",
-            "name": ["name"]
+            "name": ["name"],
+            "code": "code"
         },
         "apiName": "/currencies/gets"
     },

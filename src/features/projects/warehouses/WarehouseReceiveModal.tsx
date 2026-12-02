@@ -12,6 +12,7 @@ interface WarehouseReceiveModalProps {
     items: PurchaseOrderItem[];
     refs: Record<string, ReferenceResult>;
     loading: boolean;
+    error?: string;
     onClose: () => void;
     onSubmit: (items: ReceivePurchaseOrderItemPayload[]) => void;
 }
@@ -23,6 +24,7 @@ export default function WarehouseReceiveModal({
     items,
     refs,
     loading,
+    error,
     onClose,
     onSubmit,
 }: WarehouseReceiveModalProps) {
@@ -31,15 +33,15 @@ export default function WarehouseReceiveModal({
             size="full"
             isOpen={Boolean(warehouse)}
             onClose={onClose}
-            title="Список материалов подтверждённых поставщиком"
+            title="Материалы для приёмки"
         >
-            <PurchaseOrderItemsReceiveTable
+            {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <PurchaseOrderItemsReceiveTable
                 items={items}
                 refs={refs}
                 loading={loading}
                 onCancel={onClose}
                 onSubmit={onSubmit}
-            />
+            />}
         </Modal>
     );
 }

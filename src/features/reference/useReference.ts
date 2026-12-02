@@ -6,17 +6,17 @@ import { getToken } from '../auth/getToken';
 
 //НОВОЕ: вспомогательная функция вне хука
 export function createLookup(items?: EnumItem[]) {
-    if (!items || items.length === 0) {
-        return (id: string | number) => `#${id}`;
-    }
-
     const map = new Map<string, string>();
 
-    items.forEach((item) => {
+    items?.forEach((item) => {
         map.set(String(item.id), String(item.name ?? `#${item.id}`));
     });
 
-    return (id: string | number) => map.get(String(id)) ?? `#${id}`;
+    return (id: string | number | null | undefined) => {
+        const key = String(id ?? '').trim();
+        if (key === '' || /^(null|undefined)$/i.test(key)) return '—';
+        return map.get(key) ?? `#${key}`;
+    };
 }
 
 // хук — возвращает и данные, и lookup

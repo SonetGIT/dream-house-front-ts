@@ -9,6 +9,7 @@ interface ModalProps {
     title: string;
     children: React.ReactNode;
     size?: ModalSize;
+    closeButtonClassName?: string;
 }
 const sizeClasses: Record<ModalSize, string> = {
     sm: 'max-w-md',
@@ -18,7 +19,10 @@ const sizeClasses: Record<ModalSize, string> = {
     full: 'max-w-[95vw]',
 };
 
-export default function Modal({ isOpen, onClose, title, children, size = 'xl' }: ModalProps) {
+export default function Modal({
+    isOpen, onClose, title, children, size = 'xl',
+    closeButtonClassName = 'text-red-500 hover:bg-gray-100',
+}: ModalProps) {
     useEffect(() => {
         if (isOpen) {
             document.body.style.overflow = 'hidden';
@@ -63,17 +67,12 @@ export default function Modal({ isOpen, onClose, title, children, size = 'xl' }:
                     </div>
 
                     <button
+                        type="button"
+                        aria-label="Закрыть"
                         onClick={onClose}
-                        className="
-                            p-1.5 -mr-1.5
-                            text-gray-400
-                            hover:text-gray-600
-                            hover:bg-gray-100
-                            rounded-lg
-                            transition-colors
-                        "
+                        className={`p-1.5 -mr-1.5 rounded-lg transition-colors ${closeButtonClassName}`}
                     >
-                        <X className="w-5 h-5 text-red-500" />
+                        <X className="w-5 h-5" />
                     </button>
                 </div>
 

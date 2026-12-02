@@ -16,7 +16,7 @@ import {
     updateEstimateItem,
     type EstimateItem,
 } from './estimateItems/estimateItemsSlice';
-import { useAppDispatch } from '@/app/store';
+import { useAppDispatch, useAppSelector } from '@/app/store';
 import toast from 'react-hot-toast';
 import MaterialsTable from './estimateItems/MaterialsTable';
 import { calcRowTotal } from '@/utils/calcRowTotal';
@@ -40,6 +40,7 @@ export default function EstimateDetails({
     onDeleteEstimateItemId,
 }: EstimateDetailsProps) {
     const dispatch = useAppDispatch();
+    const userId = useAppSelector((state) => state.auth.user?.id);
     const [tab, setTab] = useState<TabType>('materials');
     const [currentRowId, setCurrentRowId] = useState<number>(item.id);
     const [formType, setFormType] = useState<'material' | 'service' | null>(null);
@@ -200,21 +201,26 @@ export default function EstimateDetails({
                     {tab === 'history' && <EstimateHistory />}
                 </div>
             </div>
-            <MaterialEstimateItemsCreate
-                blockId={blockId}
-                isOpen={formType === 'material'}
-                estimateId={currentRowId}
-                refs={refs}
-                onClose={() => setFormType(null)}
-            />
-
-            <ServicesEstimateItemsCreate
-                blockId={blockId}
-                isOpen={formType === 'service'}
-                estimateId={currentRowId}
-                refs={refs}
-                onClose={() => setFormType(null)}
-            />
+            {formType === 'material' && (
+                <MaterialEstimateItemsCreate
+                    key={`${userId}:${blockId}:${currentRowId}`}
+                    blockId={blockId}
+                    isOpen
+                    estimateId={currentRowId}
+                    refs={refs}
+                    onClose={() => setFormType(null)}
+                />
+            )}
+            {formType === 'service' && (
+                <ServicesEstimateItemsCreate
+                    key={`${userId}:${blockId}:${currentRowId}`}
+                    blockId={blockId}
+                    isOpen
+                    estimateId={currentRowId}
+                    refs={refs}
+                    onClose={() => setFormType(null)}
+                />
+            )}
             {historyItemId !== null && (
                 <Dialog open onClose={closeHistory} maxWidth="lg" fullWidth aria-labelledby={historyTitleId}>
                     <DialogTitle id={historyTitleId} className="border-b border-gray-200 bg-gray-50">

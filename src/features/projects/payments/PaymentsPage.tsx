@@ -9,6 +9,10 @@ import Modal from '@/components/ui/Modal';
 import { useReference } from '@/features/reference/useReference';
 import PaymentDetail from './PaymentDetail';
 import PaymentForm from './PaymentForm';
+import { canManagePayments, isPaymentPosted } from './paymentRules';
+import { paymentSourceCode } from './paymentSources';
+import { getPurchaseOrder } from '../purchaseOrders/purchaseOrdersSlice';
+import { isPurchaseOrderApproved } from '../purchaseOrders/purchaseOrderPaymentRules';
 import PaymentsTable from './PaymentsTable';
 import {
     clearPayments,
@@ -60,6 +64,7 @@ export default function PaymentsPage() {
     const blockIdNum = prjBlockId ? Number(prjBlockId) : null;
 
     const { currentProject } = useAppSelector((state) => state.projects);
+    const roleId = useAppSelector((state) => state.auth.user?.role_id);
     const {
         data,
         pagination,
@@ -72,6 +77,8 @@ export default function PaymentsPage() {
         current,
         counterpartyTypes,
     } = useAppSelector((state) => state.payments);
+    const canManage = canManagePayments(roleId);
+    const canEdit = (payment: Payment) => canManage && !payment.deleted && !isPaymentPosted(payment, statuses);
     const currencies = useReference('currencies');
     const projectBlocks = useReference('projectBlocks');
     const suppliers = useReference('suppliers');
@@ -220,6 +227,7 @@ export default function PaymentsPage() {
     };
 
     const handleCreate = () => {
+        if (!canManage) return;
         setSelectedPayment(null);
         dispatch(setCurrentPayment(null));
         setModal('create');
@@ -231,7 +239,21 @@ export default function PaymentsPage() {
         setModal('view');
     };
 
-    const handleEdit = (payment: Payment) => {
+    const handleEdit = async (payment: Payment) => {
+        if (!canEdit(payment)) return;
+        const sourceCode = paymentSourceCode(payment.entity_type_code ?? payment.entity_type_ref?.code
+            ?? (typeof payment.entity_type === 'string' ? payment.entity_type : undefined));
+        if (sourceCode === 'purchaseorder') {
+            try {
+                if (!payment.entity_id || !isPurchaseOrderApproved(await getPurchaseOrder(Number(payment.entity_id)))) {
+                    toast.error('Платёж закупа можно изменить после согласования гендиректором');
+                    return;
+                }
+            } catch (reason) {
+                toast.error(reason instanceof Error ? reason.message : 'Не удалось проверить согласование закупа');
+                return;
+            }
+        }
         setSelectedPayment(payment);
         dispatch(setCurrentPayment(payment));
         setModal('edit');
@@ -254,6 +276,7 @@ export default function PaymentsPage() {
     };
 
     const handleCreatePayment = async (payload: PaymentCreatePayload | PaymentUpdatePayload) => {
+        if (!canManage || submitting) return;
         try {
             await dispatch(createPayment(payload as PaymentCreatePayload)).unwrap();
             toast.success('Платеж успешно создан');
@@ -266,7 +289,7 @@ export default function PaymentsPage() {
     };
 
     const handleUpdatePayment = async (payload: PaymentCreatePayload | PaymentUpdatePayload) => {
-        if (!selectedPayment) return;
+        if (!selectedPayment || !canEdit(selectedPayment) || submitting) return;
 
         try {
             await dispatch(
@@ -442,11 +465,11 @@ export default function PaymentsPage() {
                     </div>
                 </div>
 
-                <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}>
+                {canManage && <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}>
                     <Button variant="outlined" startIcon={<Add />} onClick={handleCreate}>
                         Создать платеж
                     </Button>
-                </Box>
+                </Box>}
                 <div className="overflow-hidden bg-white border border-gray-200 shadow-sm rounded-2xl">
                     <PaymentsTable
                         payments={data}
@@ -454,6 +477,7 @@ export default function PaymentsPage() {
                         focusedPaymentId={focusId}
                         onView={handleView}
                         onEdit={handleEdit}
+                        canEdit={canEdit}
                         onDelete={handleDelete}
                     />
 
@@ -520,7 +544,7 @@ export default function PaymentsPage() {
                 {(current ?? selectedPayment) && (
                     <PaymentDetail
                         payment={(current ?? selectedPayment)!}
-                        onEdit={() => setModal('edit')}
+                        onEdit={canEdit((current ?? selectedPayment)!) ? () => handleEdit((current ?? selectedPayment)!) : undefined}
                         onClose={closeAndResetSelection}
                     />
                 )}

@@ -6,7 +6,7 @@ import { formatNumber } from '@/utils/formatNumber';
 
 interface PaymentDetailProps {
     payment: Payment;
-    onEdit: () => void;
+    onEdit?: () => void;
     onClose: () => void;
 }
 
@@ -170,13 +170,13 @@ export default function PaymentDetail({ payment, onEdit, onClose }: PaymentDetai
             </div>
 
             <div className="flex items-center gap-3 pt-2">
-                <button
+                {onEdit && <button
                     type="button"
                     onClick={onEdit}
                     className="px-4 py-2.5 text-sm font-medium text-white transition-colors rounded-lg bg-sky-600 hover:bg-sky-700"
                 >
                     Редактировать
-                </button>
+                </button>}
                 <button
                     type="button"
                     onClick={onClose}

@@ -1,16 +1,24 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Loader2, Save } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@/app/store';
 import type { ReferenceResult } from '@/features/reference/referenceSlice';
 import type { Payment, PaymentCreatePayload, PaymentUpdatePayload } from './paymentSlice';
 import { fetchSalesClients } from '@/features/sales/slices/salesClientsSlice';
 import { useCurrencyRates } from '@/utils/useCurrencyRates';
+import { fetchPaymentEntityTypes, type PaymentEntityType } from './paymentSlice';
+import { canManagePayments, isPaidStatus, isPaymentPosted } from './paymentRules';
+import { listPaymentSources, listUnitReservations, paymentSourceCode } from './paymentSources';
+import { fetchPurchaseOrderPayments, getPurchaseOrder, type PurchaseOrder } from '../purchaseOrders/purchaseOrdersSlice';
+import { isPurchaseOrderApproved, purchaseOrderPaymentGroups } from '../purchaseOrders/purchaseOrderPaymentRules';
+import { formatNumber } from '@/utils/formatNumber';
 
 const MANUAL_COUNTERPARTY_VALUE = '__manual__';
 
 interface PaymentFormProps {
     mode: 'create' | 'edit';
     payment?: Payment | null;
+    purchaseOrder?: PurchaseOrder;
+    confirmPayment?: boolean;
     projectId?: number | null;
     blockId?: number | null;
     refs: {
@@ -110,10 +118,12 @@ const getInitialState = (
 export default function PaymentForm({
     mode,
     payment,
+    purchaseOrder,
+    confirmPayment = false,
     projectId,
     blockId,
     refs,
-    loading = false,
+    loading: submitting = false,
     onSubmit,
     onCancel,
 }: PaymentFormProps) {
@@ -122,6 +132,7 @@ export default function PaymentForm({
         (state) => state.payments,
     );
     const salesClients = useAppSelector((state) => state.salesClients.items);
+    const roleId = useAppSelector((state) => state.auth.user?.role_id);
     const rates = useCurrencyRates();
 
     const [form, setForm] = useState<FormState>(() =>
@@ -136,6 +147,88 @@ export default function PaymentForm({
     );
     const [error, setError] = useState<string | null>(null);
     const resolvedProjectId = payment?.project_id ?? projectId ?? null;
+    const [entityTypes, setEntityTypes] = useState<PaymentEntityType[]>([]);
+    const [entityTypeValue, setEntityTypeValue] = useState<string | undefined>();
+    const [entityId, setEntityId] = useState(String(purchaseOrder?.id ?? payment?.entity_id ?? ''));
+    const [sourceOptions, setSourceOptions] = useState<{ id: number; name: string }[]>([]);
+    const [reservationUnitId, setReservationUnitId] = useState('');
+    const [reservationOptions, setReservationOptions] = useState<{ id: number; name: string }[]>([]);
+    const [loadedOrder, setLoadedOrder] = useState<PurchaseOrder | null>(null);
+    const [sourceError, setSourceError] = useState('');
+    const [sourceListError, setSourceListError] = useState('');
+    const [orderError, setOrderError] = useState('');
+    const [checking, setChecking] = useState(false);
+    const loading = submitting || checking;
+    const submitLock = useRef(false);
+    const mounted = useRef(false);
+    const paidStatus = statuses.find((status) => !status.deleted && isPaidStatus(status));
+    const chosenStatusId = confirmPayment ? String(paidStatus?.id ?? '') : form.status;
+    const savedSource = purchaseOrder ? 'purchaseOrder' : payment?.entity_type_code ?? payment?.entity_type_ref?.code ?? payment?.entity_type;
+    const savedType = entityTypes.find((type) => paymentSourceCode(type.code)
+        === paymentSourceCode(typeof savedSource === 'string' ? savedSource : ''))
+        ?? entityTypes.find((type) => String(type.id) === String(payment?.entity_type));
+    const entityType = entityTypeValue ?? String(savedType?.id ?? '');
+    const selectedEntityType = entityTypes.find((type) => String(type.id) === entityType);
+    const sourceCode = paymentSourceCode(selectedEntityType?.code
+        ?? (entityTypeValue === undefined && typeof savedSource === 'string' ? savedSource : ''));
+    const isPurchase = sourceCode === 'purchaseorder';
+    const lockedPurchase = mode === 'edit' && isPurchase;
+    const selectedOrder = purchaseOrder ?? (Number(loadedOrder?.id) === Number(entityId) ? loadedOrder : null);
+    const isPosted = Boolean(payment && isPaymentPosted(payment, statuses));
+    const purchaseSuppliers = useMemo(() => new Set((selectedOrder?.items ?? [])
+        .filter((item) => !item.deleted).map((item) => Number(item.supplier_id))), [selectedOrder]);
+    const purchaseCurrencyIds = new Set((selectedOrder?.items ?? [])
+        .filter((item) => !item.deleted && Number(item.supplier_id) === Number(form.counterpartyId))
+        .map((item) => Number(item.currency)));
+    const allowedCurrencies = (refs.currencies.data ?? []).filter((entry) =>
+        !isPurchase || lockedPurchase || !form.counterpartyId || purchaseCurrencyIds.has(Number(entry.id)));
+    const isReservation = sourceCode === 'salesreservation';
+    const recordOptions = isReservation ? reservationOptions : sourceOptions;
+    const { data: supplierReferences, lookup: lookupSupplier } = refs.suppliers;
+
+    useEffect(() => {
+        setReservationOptions([]);
+        if (!isReservation || !Number(reservationUnitId)) return;
+        let active = true;
+        listUnitReservations(Number(reservationUnitId))
+            .then((options) => { if (active) setReservationOptions(options); })
+            .catch((reason: unknown) => { if (active) setSourceListError(reason instanceof Error ? reason.message : 'Не удалось загрузить брони'); });
+        return () => { active = false; };
+    }, [isReservation, reservationUnitId]);
+
+    useEffect(() => {
+        mounted.current = true;
+        return () => { mounted.current = false; };
+    }, []);
+
+    useEffect(() => {
+        let active = true;
+        fetchPaymentEntityTypes()
+            .then((data) => { if (active) setEntityTypes(data); })
+            .catch((reason: unknown) => { if (active) setSourceError(reason instanceof Error ? reason.message : 'Не удалось загрузить источники'); });
+        return () => { active = false; };
+    }, []);
+
+    useEffect(() => {
+        setSourceOptions([]);
+        setSourceListError('');
+        if (!sourceCode || !resolvedProjectId || purchaseOrder || lockedPurchase) return;
+        let active = true;
+        listPaymentSources(sourceCode, resolvedProjectId, Number(blockId) || undefined)
+            .then((data) => { if (active) setSourceOptions(data); })
+            .catch((reason: unknown) => { if (active) setSourceListError(reason instanceof Error ? reason.message : 'Не удалось загрузить список источников'); });
+        return () => { active = false; };
+    }, [sourceCode, resolvedProjectId, blockId, purchaseOrder, lockedPurchase]);
+
+    useEffect(() => {
+        setOrderError('');
+        if (!isPurchase || !Number(entityId) || purchaseOrder) return;
+        let active = true;
+        getPurchaseOrder(Number(entityId))
+            .then((order) => { if (active) setLoadedOrder(order); })
+            .catch((reason: unknown) => { if (active) setOrderError(reason instanceof Error ? reason.message : 'Не удалось загрузить закуп'); });
+        return () => { active = false; };
+    }, [isPurchase, entityId, purchaseOrder]);
 
     const visibleArticles = useMemo(() => {
         if (!form.paymentType) return articles;
@@ -245,7 +338,12 @@ export default function PaymentForm({
     }, [dispatch, isClientCounterparty, resolvedProjectId]);
 
     const counterpartySource = useMemo<RefItem[] | undefined>(() => {
-        if (isSupplierCounterparty) return refs.suppliers.data as RefItem[] | undefined;
+        if (isSupplierCounterparty) {
+            if (!isPurchase) return supplierReferences;
+            return [...purchaseSuppliers].filter((id) => id > 0).map((id) =>
+                supplierReferences?.find((entry) => Number(entry.id) === id)
+                ?? { id, name: lookupSupplier(id) });
+        }
         if (isContractorCounterparty) return refs.contractors.data as RefItem[] | undefined;
         if (isClientCounterparty) {
             return salesClients.map((client) => ({
@@ -260,9 +358,12 @@ export default function PaymentForm({
         return undefined;
     }, [
         isSupplierCounterparty,
+        isPurchase,
+        purchaseSuppliers,
         isContractorCounterparty,
         isClientCounterparty,
-        refs.suppliers.data,
+        supplierReferences,
+        lookupSupplier,
         refs.contractors.data,
         salesClients,
     ]);
@@ -339,7 +440,11 @@ export default function PaymentForm({
                 next.articleId = String(visibleArticles[0].id);
             }
 
-            if (!next.counterpartyTypeId) {
+            if (isPurchase) {
+                const supplierType = counterpartyTypes.find((type) => type.code?.toLowerCase() === 'supplier');
+                next.counterpartyTypeId = supplierType ? String(supplierType.id) : '';
+                if (selectedOrder && !lockedPurchase) next.blockId = String(selectedOrder.block_id);
+            } else if (!next.counterpartyTypeId) {
                 if (inferredCounterpartyType) {
                     next.counterpartyTypeId = String(inferredCounterpartyType.id);
                 } else {
@@ -359,9 +464,12 @@ export default function PaymentForm({
         filteredProjectBlocks,
         visibleArticles,
         counterpartyTypes,
+        isPurchase,
+        lockedPurchase,
+        selectedOrder,
     ]);
 
-    const lockedBlock = Boolean(blockId);
+    const lockedBlock = Boolean(blockId) || isPurchase;
 
     const updateField =
         <K extends keyof FormState>(field: K) =>
@@ -386,11 +494,13 @@ export default function PaymentForm({
             counterpartyId: value,
             counterpartyName: selected?.name ? String(selected.name) : '',
             counterpartyInn: selected ? getItemInn(selected) : prev.counterpartyInn,
+            ...(isPurchase ? { currency: '', currencyRate: '1' } : {}),
         }));
     };
 
     const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
+        if (loading || submitLock.current || isPosted) return;
 
         if (!resolvedProjectId) {
             setError('Не удалось определить проект для платежа');
@@ -417,7 +527,7 @@ export default function PaymentForm({
             return;
         }
 
-        if (!form.amount || Number(form.amount) <= 0) {
+        if (!Number.isFinite(Number(form.amount)) || Number(form.amount) <= 0) {
             setError('Сумма платежа должна быть больше нуля');
             return;
         }
@@ -432,7 +542,7 @@ export default function PaymentForm({
             return;
         }
 
-        if (!isManualCounterparty && !form.counterpartyTypeId && !form.counterpartyId) {
+        if (!isManualCounterparty && !form.counterpartyId) {
             setError('Выберите контрагента');
             return;
         }
@@ -457,6 +567,33 @@ export default function PaymentForm({
             return;
         }
 
+        if (entityType && !Number.isInteger(Number(entityType))) {
+            setError('Выберите тип источника из справочника');
+            return;
+        }
+        if (payment?.entity_type != null && entityTypeValue === undefined && !savedType) {
+            setError('Не удалось проверить источник существующего платежа');
+            return;
+        }
+        if (entityType && !Number(entityId) && sourceCode !== 'manual') {
+            setError('Выберите запись источника');
+            return;
+        }
+        const chosenStatus = statuses.find((status) => Number(status.id) === Number(chosenStatusId));
+        if (confirmPayment && !paidStatus) {
+            setError('В справочнике отсутствует статус оплаченного платежа');
+            return;
+        }
+        if (mode === 'edit' && isPaidStatus(chosenStatus) && !form.paidDate) {
+            setError('Укажите дату оплаты');
+            return;
+        }
+        if (isPurchase && (!selectedEntityType || !canManagePayments(roleId) || !selectedOrder
+            || Number(selectedOrder.project_id) !== Number(resolvedProjectId) || !isPurchaseOrderApproved(selectedOrder))) {
+            setError('Оплата закупа доступна после согласования гендиректором');
+            return;
+        }
+
         setError(null);
 
         const payload: PaymentCreatePayload = {
@@ -464,7 +601,7 @@ export default function PaymentForm({
             block_id: Number(form.blockId),
             payment_type: Number(form.paymentType),
             article_id: Number(form.articleId),
-            status: form.status ? Number(form.status) : undefined,
+            status: mode === 'edit' && chosenStatusId ? Number(chosenStatusId) : undefined,
             title: form.title.trim(),
             description: normalizeOptionalText(form.description),
             amount: Number(form.amount),
@@ -484,22 +621,107 @@ export default function PaymentForm({
                 ? normalizeOptionalText(form.counterpartyName)
                 : form.counterpartyName,
             counterparty_inn: normalizeOptionalText(form.counterpartyInn),
-            entity_type: payment?.entity_type ?? null,
-            entity_id: payment?.entity_id ?? null,
+            entity_type: entityType ? Number(entityType) : payment?.entity_type != null && entityTypeValue === undefined
+                ? payment.entity_type : null,
+            entity_id: entityId ? Number(entityId) : null,
             account_type: payment?.account_type ?? null,
             is_manual: isManualCounterparty,
         };
 
-        if (mode === 'edit') {
-            await onSubmit(payload as PaymentUpdatePayload);
-            return;
+        submitLock.current = true;
+        setChecking(true);
+        try {
+            if (isPurchase && selectedOrder) {
+                const [latestOrder, payments] = await Promise.all([
+                    getPurchaseOrder(selectedOrder.id),
+                    fetchPurchaseOrderPayments(selectedOrder.id),
+                ]);
+                if (!isPurchaseOrderApproved(latestOrder)) throw new Error('Закуп ещё не согласован');
+                const existing = payment && payments.find((entry) => Number(entry.id) === Number(payment.id));
+                if (payment && (!existing || isPaymentPosted(existing, statuses))) throw new Error('Платёж уже проведён или недоступен');
+                const group = purchaseOrderPaymentGroups(latestOrder, payments, statuses, payment?.id)
+                    .find((entry) => entry.supplierId === payload.counterparty_id && entry.currency === payload.currency);
+                const available = Math.max(0, (group?.limit ?? 0) - (group?.allocated ?? 0));
+                if (!group || Math.round(payload.amount * 100) > available) {
+                    throw new Error(`Доступно для этого поставщика и валюты: ${formatNumber(available / 100, 2)}`);
+                }
+            }
+            if (mounted.current) await onSubmit(payload);
+        } catch (reason) {
+            setError(reason instanceof Error ? reason.message : 'Не удалось сохранить платёж');
+        } finally {
+            setChecking(false);
+            submitLock.current = false;
         }
-
-        await onSubmit(payload);
     };
 
     return (
         <form onSubmit={handleSubmit} className="space-y-6">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <label className="text-sm font-medium text-gray-700">
+                    Источник
+                    <select
+                        className="block w-full mt-1.5 px-3 py-2 bg-white border border-gray-300 rounded-lg disabled:bg-gray-100"
+                        value={entityType}
+                        disabled={loading || Boolean(purchaseOrder) || lockedPurchase || Boolean(sourceError)}
+                        onChange={(event) => {
+                            setEntityTypeValue(event.target.value);
+                            setEntityId('');
+                            setReservationUnitId('');
+                            setForm((previous) => ({
+                                ...previous, counterpartyTypeId: '', counterpartyId: '', counterpartyName: '', counterpartyInn: '',
+                            }));
+                        }}
+                    >
+                        <option value="">{sourceError ? 'Источник недоступен' : 'Без источника'}</option>
+                        {entityTypes.filter((type) => paymentSourceCode(type.code) !== 'salesunit' || mode === 'edit')
+                            .map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}
+                    </select>
+                </label>
+                {isReservation && (
+                    <label className="text-sm font-medium text-gray-700">
+                        Лот
+                        <select
+                            className="block w-full mt-1.5 px-3 py-2 bg-white border border-gray-300 rounded-lg"
+                            value={reservationUnitId}
+                            disabled={loading}
+                            onChange={(event) => {
+                                setReservationUnitId(event.target.value);
+                                setEntityId('');
+                                setSourceListError('');
+                            }}
+                        >
+                            <option value="">Выберите лот</option>
+                            {sourceOptions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                        </select>
+                    </label>
+                )}
+                {entityType && sourceCode !== 'manual' && (
+                    <label className="text-sm font-medium text-gray-700">
+                        {isPurchase ? 'Закуп' : isReservation ? 'Бронь' : 'Запись источника'}
+                        <select
+                            className="block w-full mt-1.5 px-3 py-2 bg-white border border-gray-300 rounded-lg disabled:bg-gray-100"
+                            value={entityId}
+                            disabled={loading || Boolean(purchaseOrder) || lockedPurchase}
+                            onChange={(event) => {
+                                setEntityId(event.target.value);
+                                if (isPurchase) setForm((previous) => ({
+                                    ...previous, counterpartyId: '', counterpartyName: '', counterpartyInn: '', currency: '',
+                                }));
+                            }}
+                        >
+                            <option value="">Выберите запись</option>
+                            {entityId && !recordOptions.some((item) => String(item.id) === entityId) && (
+                                <option value={entityId}>{selectedOrder?.number || `№ ${entityId}`}</option>
+                            )}
+                            {recordOptions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                        </select>
+                    </label>
+                )}
+            </div>
+            {(sourceError || sourceListError || orderError) && (
+                <p role="alert" className="text-sm text-red-700">{sourceError || sourceListError || orderError}</p>
+            )}
             <div>
                 <h3 className="pb-2 mb-3 text-sm font-semibold text-gray-900 border-b border-gray-200">
                     Основные параметры
@@ -610,7 +832,7 @@ export default function PaymentForm({
                                 onChange={(event) =>
                                     handleCounterpartyTypeChange(event.target.value)
                                 }
-                                disabled={loading}
+                                disabled={loading || isPurchase}
                                 className="w-full px-3 py-2 text-sm text-gray-900 bg-white border border-gray-300 rounded-lg focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
                             >
                                 <option value="">Выберите тип контрагента</option>
@@ -634,7 +856,7 @@ export default function PaymentForm({
                                 onChange={(event) =>
                                     updateField('counterpartyInn')(event.target.value)
                                 }
-                                disabled={loading}
+                                disabled={loading || lockedPurchase}
                                 className="w-full px-3 py-2 text-sm text-gray-900 bg-white border border-gray-300 rounded-lg focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
                             />
                         </div>
@@ -664,7 +886,7 @@ export default function PaymentForm({
                                     onChange={(event) =>
                                         handleCounterpartyIdChange(event.target.value)
                                     }
-                                    disabled={loading}
+                                    disabled={loading || lockedPurchase}
                                     className="w-full px-3 py-2 text-sm text-gray-900 bg-white border border-gray-300 rounded-lg focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
                                 >
                                     <option value="">Выберите значение</option>
@@ -774,11 +996,11 @@ export default function PaymentForm({
                                         currencyRate: String(selectedRate?.rate ?? 1),
                                     }));
                                 }}
-                                disabled={loading}
+                                disabled={loading || lockedPurchase}
                                 className="w-full px-3 py-2 text-sm text-gray-900 bg-white border border-gray-300 rounded-lg focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
                             >
                                 <option value="">Выберите валюту</option>
-                                {refs.currencies.data?.map((item) => (
+                                {allowedCurrencies.map((item) => (
                                     <option key={item.id} value={item.id}>
                                         {item.name}
                                     </option>
@@ -832,6 +1054,21 @@ export default function PaymentForm({
                         </div>
                     </div>
 
+                    {mode === 'edit' && (
+                        <label className="block text-sm font-medium text-gray-700">
+                            Статус платежа
+                            <select
+                                disabled={loading || isPosted || confirmPayment}
+                                value={chosenStatusId}
+                                onChange={(event) => updateField('status')(event.target.value)}
+                                className="block w-full mt-1.5 px-3 py-2 bg-white border border-gray-300 rounded-lg"
+                            >
+                                <option value="">Выберите статус</option>
+                                {statuses.filter((status) => !status.deleted).map((status) =>
+                                    <option key={status.id} value={status.id}>{status.name}</option>)}
+                            </select>
+                        </label>
+                    )}
                     <div>
                         <label className="block mb-1.5 text-sm font-medium text-gray-700">
                             Комментарий
@@ -864,7 +1101,7 @@ export default function PaymentForm({
                     ) : (
                         <Save className="w-4 h-4" />
                     )}
-                    {mode === 'create' ? 'Сохранить платеж' : 'Обновить платеж'}
+                    {confirmPayment ? 'Подтвердить оплату' : mode === 'create' ? 'Сохранить платеж' : 'Обновить платеж'}
                 </button>
 
                 <button

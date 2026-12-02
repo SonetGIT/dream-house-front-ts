@@ -1,0 +1,70 @@
+<style>
+  #purchase-payment-layouts [data-variant] { box-sizing: border-box; min-height: 340px; padding: 16px 12px; }
+  #purchase-payment-layouts .purchase { --ink: light-dark(#1e293b,#e2e8f0); --subtle: light-dark(#475569,#a9b7ca); --line: light-dark(#dbe3ee,#354358); --blue: light-dark(#175cd7,#8db8ff); --blue-soft: light-dark(#eff6ff,#1a2944); --paper: light-dark(#fff,#172133); --good: light-dark(#17683b,#a2e9b9); --good-bg: light-dark(#eaf7ee,#203c31); color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 9px; overflow: hidden; font: 14px/1.45 system-ui, sans-serif; }
+  #purchase-payment-layouts h2 { margin: 0; padding: 10px 14px; font-size: 15px; font-weight: 600; color: var(--blue); border-bottom: 2px solid var(--blue); }
+  #purchase-payment-layouts .amount { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
+  #purchase-payment-layouts .status { display: inline-block; padding: 2px 8px; border-radius: 14px; color: var(--good); background: var(--good-bg); white-space: nowrap; font-size: 12px; font-weight: 500; }
+  #purchase-payment-layouts .muted { color: var(--subtle); font-size: 12px; }
+  #purchase-payment-layouts table { width: 100%; border-collapse: collapse; text-align: left; }
+  #purchase-payment-layouts th, #purchase-payment-layouts td { padding: 10px; vertical-align: middle; }
+  #purchase-payment-layouts thead { background: var(--blue-soft); color: var(--blue); }
+  #purchase-payment-layouts th { font-size: 12px; font-weight: 600; }
+  #purchase-payment-layouts tr + tr { border-top: 1px solid var(--line); }
+  #purchase-payment-layouts .cards { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; padding: 12px; }
+  #purchase-payment-layouts .payment-card { padding: 12px; border: 1px solid var(--line); border-radius: 7px; }
+  #purchase-payment-layouts .supplier { font-weight: 600; }
+  #purchase-payment-layouts .payment-card .currency { margin-top: 2px; }
+  #purchase-payment-layouts dl { margin: 0; }
+  #purchase-payment-layouts dt { color: var(--subtle); font-size: 12px; }
+  #purchase-payment-layouts dd { margin: 2px 0 0; }
+  #purchase-payment-layouts .payment-card dl { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0; }
+  #purchase-payment-layouts .entries { margin: 0; padding: 0; list-style: none; }
+  #purchase-payment-layouts .entry { padding: 10px 14px; }
+  #purchase-payment-layouts .entry + .entry { border-top: 1px solid var(--line); }
+  #purchase-payment-layouts .entry-heading, #purchase-payment-layouts .entry dl { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: baseline; gap: 5px 14px; }
+  #purchase-payment-layouts .entry dl { justify-content: flex-start; margin-top: 7px; }
+  #purchase-payment-layouts .entry dl > div { display: flex; gap: 6px; align-items: baseline; }
+  #purchase-payment-layouts .entry dt, #purchase-payment-layouts .entry dd { margin: 0; }
+  @media (max-width: 570px) {
+    #purchase-payment-layouts [data-variant] { min-height: 450px; }
+    #purchase-payment-layouts .cards { grid-template-columns: 1fr; }
+    #purchase-payment-layouts table, #purchase-payment-layouts tbody { display: block; }
+    #purchase-payment-layouts thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+    #purchase-payment-layouts tbody tr { display: grid; grid-template-columns: 1fr 1fr; padding: 6px; }
+    #purchase-payment-layouts td { display: block; padding: 4px; }
+    #purchase-payment-layouts td:first-child { grid-column: 1 / -1; font-weight: 600; }
+    #purchase-payment-layouts td[data-label]::before { display: block; content: attr(data-label); color: var(--subtle); font-size: 12px; }
+  }
+</style>
+<div id="purchase-payment-layouts" class="viz-carousel viz-dotted-background" aria-label="Варианты оформления платежей по закупу" data-previous-label="Предыдущий вариант" data-next-label="Следующий вариант">
+  <section data-variant="Таблица" aria-label="Табличный вариант">
+    <div class="purchase">
+      <h2>Платежи по закупу</h2>
+      <table>
+        <thead><tr><th scope="col">Поставщик</th><th scope="col">Валюта</th><th scope="col">По закупу</th><th scope="col">В платежах</th><th scope="col">Сверка</th></tr></thead>
+        <tbody>
+          <tr><td>ОсОО СтройСервис Плюс1</td><td>Сом</td><td data-label="По закупу" class="amount">1 681 701,00</td><td data-label="В платежах" class="amount">1 681 701,00</td><td><span class="status">✓ Совпадает</span></td></tr>
+          <tr><td>ОсОО Горизонт Трейд</td><td>Доллар</td><td data-label="По закупу" class="amount">14 030 600,00</td><td data-label="В платежах" class="amount">14 030 600,00</td><td><span class="status">✓ Совпадает</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <section data-variant="Карточки" aria-label="Вариант с карточками" hidden>
+    <div class="purchase">
+      <h2>Платежи по закупу</h2>
+      <div class="cards">
+        <article class="payment-card"><p class="supplier">ОсОО СтройСервис Плюс1</p><p class="muted currency">Сом</p><dl><div><dt>По закупу</dt><dd class="amount">1 681 701,00</dd></div><div><dt>В платежах</dt><dd class="amount">1 681 701,00</dd></div></dl><span class="status">✓ Суммы совпадают</span></article>
+        <article class="payment-card"><p class="supplier">ОсОО Горизонт Трейд</p><p class="muted currency">Доллар</p><dl><div><dt>По закупу</dt><dd class="amount">14 030 600,00</dd></div><div><dt>В платежах</dt><dd class="amount">14 030 600,00</dd></div></dl><span class="status">✓ Суммы совпадают</span></article>
+      </div>
+    </div>
+  </section>
+  <section data-variant="Компактный список" aria-label="Вариант с компактным списком" hidden>
+    <div class="purchase">
+      <h2>Платежи по закупу</h2>
+      <ul class="entries">
+        <li class="entry"><div class="entry-heading"><span class="supplier">ОсОО СтройСервис Плюс1 <span class="muted">· Сом</span></span><span class="status">✓ Суммы совпадают</span></div><dl><div><dt>По закупу</dt><dd class="amount">1 681 701,00</dd></div><div><dt>В платежах</dt><dd class="amount">1 681 701,00</dd></div></dl></li>
+        <li class="entry"><div class="entry-heading"><span class="supplier">ОсОО Горизонт Трейд <span class="muted">· Доллар</span></span><span class="status">✓ Суммы совпадают</span></div><dl><div><dt>По закупу</dt><dd class="amount">14 030 600,00</dd></div><div><dt>В платежах</dt><dd class="amount">14 030 600,00</dd></div></dl></li>
+      </ul>
+    </div>
+  </section>
+</div>

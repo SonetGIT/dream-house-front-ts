@@ -53,7 +53,7 @@ export default function ProjectDashboardPage() {
 
                     <div className="project-meta">
                         <span>
-                            Код: <span className="text-strong">{project.code}</span>
+                            Код: <span className="text-strong">{project.code?.trim() || '—'}</span>
                         </span>
 
                         <span>
@@ -69,7 +69,7 @@ export default function ProjectDashboardPage() {
                         </span>
 
                         <span>
-                            Адрес: <span className="text-strong">{project.address}</span>
+                            Адрес: <span className="text-strong">{project.address?.trim() || '—'}</span>
                         </span>
                     </div>
                 </header>

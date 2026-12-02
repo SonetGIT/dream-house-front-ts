@@ -1,5 +1,5 @@
 import { useAsyncActionLock } from '@/utils/useAsyncActionLock';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { X, Plus, Trash2, Save } from 'lucide-react';
 import ReferencesSelect from '@/components/ui/ReferencesSelect';
 import type { ReferenceResult } from '@/features/reference/referenceSlice';
@@ -9,13 +9,15 @@ import toast from 'react-hot-toast';
 import {
     createEstimateItems,
     fetchEstimateItems,
-    type EstimateItemCreatePayload,
     type EstimateItemFormData,
 } from './estimateItemsSlice';
 import { parseNumber } from '@/utils/parseNumber';
 import { useCurrencyRates } from '@/utils/useCurrencyRates';
 import { calcRowTotal } from '@/utils/calcRowTotal';
 import { formatNumber } from '@/utils/formatNumber';
+import { ESTIMATE_BULK_ROW_LIMIT, estimateBulkPayload, invalidEstimateBulkFields } from './estimateBulkDraft';
+import { useEstimateBulkDraft } from './useEstimateBulkDraft';
+import EstimateBulkNumberInput from './EstimateBulkNumberInput';
 
 interface MaterialFormProps {
     blockId: number;
@@ -58,7 +60,7 @@ export default function ServicesEstimateItemsCreate({
         service_type: null,
         service_id: null,
         unit_of_measure: null,
-        quantity_planned: 1,
+        quantity_planned: 0,
         coefficient: 1,
         currency: 1,
         currency_rate: 1,
@@ -67,8 +69,25 @@ export default function ServicesEstimateItemsCreate({
     });
 
     //STATE
-    const [rows, setRows] = useState<EstimateItemFormData[]>([createEmptyRow()]);
+    const { rows, setRows, clearDraft } = useEstimateBulkDraft('service', blockId, estimateId, createEmptyRow);
+    const [showValidation, setShowValidation] = useState(false);
+    const rowErrors = rows.map((row) => invalidEstimateBulkFields(row, 'service'));
+    const invalidCount = rowErrors.filter((fields) => fields.length > 0).length;
+    const atRowLimit = rows.length >= ESTIMATE_BULK_ROW_LIMIT;
+    const tableScrollRef = useRef<HTMLDivElement>(null);
+    const focusNewRow = useRef(false);
     const total = rows.reduce((s, r) => s + calcRowTotal(r), 0);
+
+    useLayoutEffect(() => {
+        if (!isOpen || !focusNewRow.current) return;
+        const tableScroll = tableScrollRef.current;
+        if (!tableScroll) return;
+
+        focusNewRow.current = false;
+        tableScroll.scrollTop = tableScroll.scrollHeight;
+        tableScroll.scrollLeft = 0;
+        tableScroll.querySelector<HTMLSelectElement>('tbody tr:last-child select')?.focus({ preventScroll: true });
+    }, [isOpen, rows.length]);
 
     //HANDLERS
     const updateRow = (
@@ -114,7 +133,10 @@ export default function ServicesEstimateItemsCreate({
     };
 
     const addRow = () => {
-        setRows((prev) => [...prev, createEmptyRow()]);
+        if (atRowLimit) return;
+        focusNewRow.current = true;
+        const row = createEmptyRow();
+        setRows((prev) => prev.length < ESTIMATE_BULK_ROW_LIMIT ? [...prev, row] : prev);
     };
 
     const removeRow = (id: string) => {
@@ -131,14 +153,16 @@ export default function ServicesEstimateItemsCreate({
     const save = async (e: React.FormEvent) => {
         e.preventDefault();
 
-        const valid = rows.filter((r) => r.service_type && r.service_id && r.unit_of_measure);
-
-        if (!valid.length) {
-            alert('Добавьте хотя бы одну услугу');
+        const firstInvalid = rowErrors.findIndex((fields) => fields.length > 0);
+        if (firstInvalid !== -1) {
+            setShowValidation(true);
+            const firstRow = tableScrollRef.current?.querySelectorAll('tbody tr')[firstInvalid];
+            firstRow?.scrollIntoView({ block: 'center', inline: 'nearest' });
+            toast.error('Проверьте выделенные строки. Все обязательные значения должны быть больше нуля.');
             return;
         }
 
-        const payload: EstimateItemCreatePayload[] = valid.map(({ id, ...rest }) => rest);
+        const payload = rows.map(estimateBulkPayload);
 
         try {
             await dispatch(createEstimateItems(payload)).unwrap();
@@ -147,10 +171,10 @@ export default function ServicesEstimateItemsCreate({
 
             toast.success('Услуги успешно добавлены!');
 
-            setRows([createEmptyRow()]);
+            clearDraft();
             onClose();
-        } catch {
-            toast.error('Ошибка создания');
+        } catch (error) {
+            toast.error(typeof error === 'string' ? error : error instanceof Error ? error.message : 'Ошибка создания');
         }
     };
 
@@ -159,9 +183,9 @@ export default function ServicesEstimateItemsCreate({
     /******************************************************************************************************************************/
     return (
         <tr className="fixed inset-0 z-50 flex items-center justify-center p-2 bg-black bg-opacity-50">
-            <td className="bg-white rounded-lg shadow-xl w-[98vw] max-h-[95vh] flex flex-col">
+            <td className="flex w-full min-w-0 max-h-[95dvh] flex-col overflow-hidden rounded-lg bg-white shadow-xl">
                 {/* Header */}
-                <div className="sticky top-0 flex items-center justify-between px-4 py-3 bg-white border-b rounded-t-lg">
+                <div className="flex shrink-0 items-center justify-between border-b bg-white px-4 py-3">
                     <div>
                         <h2 className="text-xl font-semibold text-gray-900">
                             Массовое добавление услуг
@@ -176,9 +200,15 @@ export default function ServicesEstimateItemsCreate({
                     </button>
                 </div>
 
-                <form onSubmit={submit} className="flex flex-col flex-1 overflow-hidden">
-                    <fieldset disabled={saving} className="flex flex-col flex-1 min-h-0 overflow-hidden border-0 p-0 m-0">
-                    <div className="flex-1 p-4 overflow-y-auto">
+                <form onSubmit={submit} className="flex min-h-0 min-w-0 flex-1 flex-col">
+                    <div
+                        ref={tableScrollRef}
+                        tabIndex={0}
+                        role="region"
+                        aria-label="Список услуг"
+                        className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain"
+                    >
+                        <fieldset disabled={saving} className="m-0 min-w-0 border-0 p-0">
                         <table className="w-full border-collapse">
                             <thead className="sticky top-0 z-10 bg-gray-50">
                                 <tr>
@@ -245,9 +275,12 @@ export default function ServicesEstimateItemsCreate({
                                             : [];
 
                                     return (
-                                        <tr key={row.id} className="hover:bg-gray-50">
+                                        <tr key={row.id} className={showValidation && rowErrors[index].length ? 'bg-red-50' : 'hover:bg-gray-50'}>
                                             <td className="px-3 py-2 text-center border">
                                                 {index + 1}
+                                                {showValidation && rowErrors[index].length > 0 && (
+                                                    <span className="block text-xs text-red-700" title={rowErrors[index].join(', ')}>Проверьте</span>
+                                                )}
                                             </td>
 
                                             <td className="px-3 py-2 border">
@@ -322,17 +355,9 @@ export default function ServicesEstimateItemsCreate({
                                             </td>
 
                                             <td className="px-3 py-2 border">
-                                                <input
-                                                    type="text"
+                                                <EstimateBulkNumberInput
                                                     value={row.quantity_planned}
-                                                    onChange={(e) =>
-                                                        updateRow(
-                                                            row.id,
-                                                            'quantity_planned',
-                                                            parseNumber(e.target.value),
-                                                        )
-                                                    }
-                                                    className="w-full px-2 py-1.5 border rounded text-right"
+                                                    onChange={(value) => updateRow(row.id, 'quantity_planned', value)}
                                                 />
                                             </td>
 
@@ -397,17 +422,9 @@ export default function ServicesEstimateItemsCreate({
                                             </td>
 
                                             <td className="px-3 py-2 border">
-                                                <input
-                                                    type="text"
+                                                <EstimateBulkNumberInput
                                                     value={row.price}
-                                                    onChange={(e) =>
-                                                        updateRow(
-                                                            row.id,
-                                                            'price',
-                                                            parseNumber(e.target.value),
-                                                        )
-                                                    }
-                                                    className="w-full px-2 py-1.5 border rounded text-right"
+                                                    onChange={(value) => updateRow(row.id, 'price', value)}
                                                 />
                                             </td>
 
@@ -431,6 +448,7 @@ export default function ServicesEstimateItemsCreate({
                                                     <span>
                                                         <button
                                                             type="button"
+                                                            aria-label={`Удалить позицию ${index + 1}`}
                                                             onClick={() => removeRow(row.id)}
                                                             disabled={rows.length === 1}
                                                             className="p-1.5 text-red-600 hover:bg-red-50 rounded"
@@ -445,40 +463,40 @@ export default function ServicesEstimateItemsCreate({
                                 })}
                             </tbody>
 
-                            <tfoot className="sticky bottom-0 bg-white">
-                                <tr>
-                                    <td colSpan={14} className="px-3 py-3 border-t-2">
-                                        <button
-                                            type="button"
-                                            onClick={addRow}
-                                            className="flex justify-center w-full gap-2 py-2 text-blue-600 border-2 border-blue-200 border-dashed rounded-lg hover:bg-blue-50"
-                                        >
-                                            <Plus className="w-5 h-5" />
-                                            Добавить услугу
-                                        </button>
-                                    </td>
-                                </tr>
-
-                                <tr className="bg-green-50">
-                                    <td
-                                        colSpan={13}
-                                        className="px-3 py-3 font-bold text-right border"
-                                    >
-                                        ИТОГО
-                                    </td>
-                                    <td className="px-3 py-3 font-bold text-right text-green-700 border">
-                                        {formatNumber(total)}
-                                    </td>
-                                </tr>
-                            </tfoot>
                         </table>
+                        </fieldset>
                     </div>
 
-                    <div className="flex justify-end gap-4 px-6 py-4 border-t bg-gray-50">
+                    <div className="shrink-0 border-t bg-white px-4 py-2 sm:py-3">
+                        <button
+                            type="button"
+                            disabled={saving || atRowLimit}
+                            onClick={addRow}
+                            className="flex w-full items-center justify-center gap-2 rounded-lg border-2 border-dashed border-blue-200 py-2 text-blue-600 hover:bg-blue-50 disabled:opacity-50"
+                        >
+                            <Plus className="h-5 w-5" />
+                            Добавить услугу
+                        </button>
+                        {atRowLimit && (
+                            <p role="status" className="mt-1 text-center text-xs text-gray-600">
+                                Достигнут лимит в {ESTIMATE_BULK_ROW_LIMIT} позиций.
+                            </p>
+                        )}
+                        <div className="mt-2 flex items-center justify-end gap-4 border bg-green-50 px-3 py-2 font-bold">
+                            ИТОГО <span className="text-green-700">{formatNumber(total)}</span>
+                        </div>
+                    </div>
+
+                    {showValidation && invalidCount > 0 && (
+                        <p role="alert" className="shrink-0 border-t border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800">
+                            Исправьте выделенные строки ({invalidCount}). Пустым может быть только примечание.
+                        </p>
+                    )}
+                    <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t bg-gray-50 px-4 py-2 sm:gap-4 sm:px-6 sm:py-4">
                         <button
                             type="button"
                             disabled={saving} onClick={() => { if (!isLocked()) onClose(); }}
-                            className="px-6 py-2.5 border border-gray-300 rounded-lg hover:bg-gray-100"
+                            className="rounded-lg border border-gray-300 px-3 py-2 text-sm hover:bg-gray-100 sm:px-6 sm:py-2.5 sm:text-base"
                         >
                             Отмена
                         </button>
@@ -486,13 +504,12 @@ export default function ServicesEstimateItemsCreate({
                         <button
                             type="submit"
                             disabled={saving}
-                            className="px-6 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="flex items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-sm text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 sm:px-6 sm:py-2.5 sm:text-base"
                         >
                             <Save className="w-4 h-4" />
                             {saving ? 'Сохранение…' : 'Сохранить все услуги'}
                         </button>
                     </div>
-                    </fieldset>
                 </form>
             </td>
         </tr>

@@ -3,7 +3,6 @@ import { FolderOpen, Loader2, Pencil } from 'lucide-react';
 import { StyledTooltip } from '@/components/ui/StyledTooltip';
 import type { Payment, PaymentStatusRef } from './paymentSlice';
 import { formatDate } from '@/utils/formatData';
-import { formatCurrency } from '@/utils/formatCurrency';
 
 interface PaymentsTableProps {
     payments: Payment[];
@@ -11,6 +10,7 @@ interface PaymentsTableProps {
     focusedPaymentId?: number | null;
     onView: (payment: Payment) => void;
     onEdit: (payment: Payment) => void;
+    canEdit: (payment: Payment) => boolean;
     onDelete: (payment: Payment) => void;
 }
 
@@ -45,6 +45,7 @@ export default function PaymentsTable({
     focusedPaymentId,
     onView,
     onEdit,
+    canEdit,
     onDelete,
 }: PaymentsTableProps) {
     void onDelete;
@@ -248,7 +249,7 @@ export default function PaymentsTable({
                                         className="flex items-center justify-center gap-1.5"
                                         onClick={(event) => event.stopPropagation()}
                                     >
-                                        <StyledTooltip title="Редактировать">
+                                        {canEdit(payment) && <StyledTooltip title="Редактировать">
                                             <button
                                                 type="button"
                                                 onClick={() => onEdit(payment)}
@@ -256,7 +257,7 @@ export default function PaymentsTable({
                                             >
                                                 <Pencil className="w-3.5 h-3.5" />
                                             </button>
-                                        </StyledTooltip>
+                                        </StyledTooltip>}
 
                                         {/* <StyledTooltip title="Удалить нет в бэкенде">
                                             <button

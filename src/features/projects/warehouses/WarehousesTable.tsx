@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 
 import { useAppDispatch, useAppSelector } from '@/app/store';
 import type { ReferenceResult } from '@/features/reference/referenceSlice';
+import { useReference } from '@/features/reference/useReference';
+import { listPurchaseOrders, type PurchaseOrder } from '../purchaseOrders/purchaseOrdersSlice';
+import { canReceivePurchaseOrderItem } from '../purchaseOrders/purchaseOrderActions';
 
 import { getWarehouses, type Warehouse } from './warehousesSlice';
 import WarehouseRow, { type WarehouseTabType } from './WarehouseRow';
@@ -10,7 +13,6 @@ import WarehouseReceiveModal from './WarehouseReceiveModal';
 import MaterialWriteOffAvrModal from './materialWriteOffs/MaterialWriteOffAvrModal';
 
 import {
-    fetchPurchaseOrderItems,
     receivePurchaseOrderItems,
     type ReceivePurchaseOrderItemPayload,
 } from '../purchaseOrderItems/purchaseOrderItemsSlice';
@@ -41,9 +43,6 @@ interface WarehousesTablePropsType {
     onEdit: (warehouse: Warehouse) => void;
 }
 
-const CONFIRMED_BY_SUPPLIER_STATUS = 2;
-const ALL_PURCHASE_ORDERS_ID = 0;
-
 /**********************************************************************************************************************/
 export default function WarehousesTable({
     projectId,
@@ -53,9 +52,7 @@ export default function WarehousesTable({
 }: WarehousesTablePropsType) {
     const dispatch = useAppDispatch();
 
-    const { data: purchaseOrderItems, loading: purchaseOrderItemsLoading } = useAppSelector(
-        (state) => state.purchaseOrderItems,
-    );
+    const { lookup: lookupItemStatus, data: receiptStatuses, error: receiptStatusesError } = useReference('purchaseOrderItemStatuses');
 
     const { allWarehouses, loading } = useAppSelector((state) => state.warehouses);
     useEffect(() => {
@@ -78,19 +75,29 @@ export default function WarehousesTable({
     const [openRows, setOpenRows] = useState<Record<number, boolean>>({});
     const [tabs, setTabs] = useState<Record<number, WarehouseTabType>>({});
     const [receiveWarehouse, setReceiveWarehouse] = useState<Warehouse | null>(null);
+    const [receivingOrders, setReceivingOrders] = useState<PurchaseOrder[] | null>(null);
+    const [receiveError, setReceiveError] = useState('');
+    const [receiving, setReceiving] = useState(false);
+    const receiveLock = useRef(false);
     const [writeOffAvrWarehouse, setWriteOffAvrWarehouse] = useState<Warehouse | null>(null);
     const [writeOffMbpWarehouse, setWriteOffMbpWarehouse] = useState<Warehouse | null>(null);
     const [writeOffProcWarehouse, setWriteOffProcWarehouse] = useState<Warehouse | null>(null);
     const [warehouseTransfers, setWarehouseTransfers] = useState<Warehouse | null>(null);
 
-    const receivablePurchaseOrderItems = useMemo(() => {
-        return purchaseOrderItems.filter((item) => {
-            const quantity = Number(item.quantity || 0);
-            const delivered = Number(item.delivered_quantity || 0);
+    useEffect(() => {
+        if (!receiveWarehouse) return;
+        let active = true;
+        listPurchaseOrders({ project_id: projectId, statuses: [9, 3] })
+            .then((orders) => { if (active) setReceivingOrders(orders); })
+            .catch((reason: unknown) => { if (active) setReceiveError(reason instanceof Error ? reason.message : 'Не удалось загрузить закупы'); });
+        return () => { active = false; };
+    }, [projectId, receiveWarehouse]);
 
-            return item.status === CONFIRMED_BY_SUPPLIER_STATUS && quantity > delivered;
-        });
-    }, [purchaseOrderItems]);
+    const receivablePurchaseOrderItems = useMemo(() => (receivingOrders ?? [])
+        .filter((order) => Number(order.project_id) === Number(projectId))
+        .flatMap((order) => (order.items ?? []).filter((item) =>
+            canReceivePurchaseOrderItem(order, item, lookupItemStatus(item.status)))),
+    [receivingOrders, projectId, lookupItemStatus]);
 
     //select наименование материалов
     const warehouseStockOptions = useMemo(() => {
@@ -225,21 +232,15 @@ export default function WarehousesTable({
     };
     //Прием
     const handleOpenReceive = (warehouse: Warehouse) => {
+        setReceivingOrders(null);
+        setReceiveError('');
         setReceiveWarehouse(warehouse);
-
-        dispatch(
-            fetchPurchaseOrderItems({
-                purchase_order_id: ALL_PURCHASE_ORDERS_ID,
-                page: 1,
-                size: 100,
-            }),
-        );
     };
     const handleCloseReceive = () => {
         setReceiveWarehouse(null);
     };
     const handleReceiveItems = async (items: ReceivePurchaseOrderItemPayload[]) => {
-        if (!receiveWarehouse) return;
+        if (!receiveWarehouse || receiveLock.current) return;
 
         if (!items.length) {
             toast.error('Выберите товары для приёмки');
@@ -247,16 +248,17 @@ export default function WarehousesTable({
         }
 
         const warehouseId = receiveWarehouse.id;
-
+        receiveLock.current = true;
+        setReceiving(true);
         try {
-            await dispatch(
+            const result = await dispatch(
                 receivePurchaseOrderItems({
                     warehouse_id: warehouseId,
                     items,
                 }),
             ).unwrap();
 
-            toast.success('Товары успешно приняты на склад');
+            toast.success(result.message || 'Товары успешно приняты на склад');
             handleCloseReceive();
 
             setTabs((prev) => ({
@@ -266,25 +268,27 @@ export default function WarehousesTable({
             }));
 
             // Обновление материалов на складе
-            await dispatch(
+            void dispatch(
                 fetchWarehouseItems({
                     warehouse_id: warehouseId,
                     page: 1,
                     size: 10,
                 }),
-            ).unwrap();
+            );
 
             // Обновление - движение материалов
-            await dispatch(
+            void dispatch(
                 fetchMaterialMovements({
                     warehouse_id: warehouseId,
                     page: 1,
                     size: 10,
                 }),
-            ).unwrap();
+            );
         } catch (e) {
-            console.error(e);
-            toast.error('Ошибка при приёмке товара');
+            toast.error(typeof e === 'string' ? e : e instanceof Error ? e.message : 'Ошибка при приёмке товара');
+        } finally {
+            receiveLock.current = false;
+            setReceiving(false);
         }
     };
 
@@ -533,8 +537,9 @@ export default function WarehousesTable({
                 warehouse={receiveWarehouse}
                 items={receivablePurchaseOrderItems}
                 refs={refs}
-                loading={purchaseOrderItemsLoading}
-                onClose={handleCloseReceive}
+                loading={receiving || receivingOrders === null || !receiptStatuses}
+                error={receiveError || receiptStatusesError || undefined}
+                onClose={() => { if (!receiving) handleCloseReceive(); }}
                 onSubmit={handleReceiveItems}
             />
 

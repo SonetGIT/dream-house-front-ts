@@ -24,6 +24,25 @@ export interface PaymentStatusRef {
     deleted: boolean;
 }
 
+export interface PaymentEntityType {
+    id: number;
+    code: string;
+    name: string;
+    deleted?: boolean;
+}
+
+export async function fetchPaymentEntityTypes() {
+    const { data } = await apiRequest<PaymentEntityType[]>('/paymentEntityTypes/gets', 'GET');
+    return data.filter((item) => !item.deleted);
+}
+
+async function paymentEntityTypeId(value: number | string | null | undefined) {
+    if (typeof value !== 'string') return value;
+    const match = (await fetchPaymentEntityTypes()).find((type) => type.code === value || String(type.id) === value);
+    if (!match) throw new Error('Источник платежа отсутствует в справочнике');
+    return Number(match.id);
+}
+
 export interface PaymentArticle {
     id: number;
     name: string;
@@ -93,7 +112,9 @@ export interface Payment {
     project_id: number;
     block_id: number;
     payment_type: number;
-    entity_type: string | null;
+    entity_type: number | string | null;
+    entity_type_code?: string | null;
+    entity_type_ref?: PaymentEntityType | null;
     entity_id: number | null;
     article_id: number;
     status: number;
@@ -147,7 +168,7 @@ export interface PaymentCreatePayload {
     project_id: number;
     block_id: number;
     payment_type: number;
-    entity_type?: string | null;
+    entity_type?: number | string | null;
     entity_id?: number | null;
     article_id: number;
     status?: number;
@@ -295,7 +316,8 @@ export const createPayment = createAsyncThunk<
     { rejectValue: string }
 >('payments/create', async (payload, { rejectWithValue }) => {
     try {
-        const res = await apiRequest<Payment>('/payments/create', 'POST', payload);
+        const entityType = await paymentEntityTypeId(payload.entity_type);
+        const res = await apiRequest<Payment>('/payments/create', 'POST', { ...payload, entity_type: entityType });
         const item = normalizePayment(res.data);
 
         if (!item) {
@@ -314,7 +336,8 @@ export const updatePayment = createAsyncThunk<
     { rejectValue: string }
 >('payments/update', async ({ id, data }, { rejectWithValue }) => {
     try {
-        const res = await apiRequest<Payment>(`/payments/update/${id}`, 'PUT', data);
+        const entityType = await paymentEntityTypeId(data.entity_type);
+        const res = await apiRequest<Payment>(`/payments/update/${id}`, 'PUT', { ...data, entity_type: entityType });
         const item = normalizePayment(res.data);
 
         if (!item) {
